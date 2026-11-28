@@ -82,10 +82,10 @@ def mark_printed(layer_ids):
         done = set(printed_layers)
     try:
         queue_mark_done_if_printed(root, done)
-    except Exception:  # noqa: BLE001 - nor a state.queue mark
+    except Exception:  # noqa: BLE001 - nor a queue mark
         pass
 
-# The state.queue: drawings waiting their turn on the plotter, in the order they're to be plotted. One state.queue
+# The queue: drawings waiting their turn on the plotter, in the order they're to be plotted. One queue
 # for every Mac and plotter: kept in iCloud Drive beside the presets, so a drawing queued on one Mac is
 # there on the other, and one plotted to the end on either is marked done on both. A Mac without
 # iCloud Drive keeps its own beside the jobs. Only the list - each drawing's own choices stay in the
@@ -117,7 +117,7 @@ def queue_file_stamp():
         return None
 
 def read_queue_file(path):
-    """The drawings a state.queue file lists, with this Mac's paths, and its version. None if it can't be read
+    """The drawings a queue file lists, with this Mac's paths, and its version. None if it can't be read
     (not there, or iCloud hasn't brought it down yet)."""
     try:
         saved = json.loads(path.read_text())
@@ -131,7 +131,7 @@ def read_queue_file(path):
         return None
 
 def first_queue():
-    """The state.queue at start: the shared one, or - the first time it's kept in iCloud Drive - this Mac's own
+    """The queue at start: the shared one, or - the first time it's kept in iCloud Drive - this Mac's own
     from before, which then becomes the shared one."""
     shared = read_queue_file(QUEUE_FILE)
     if shared is not None or QUEUE_FILE == LOCAL_QUEUE_FILE:
@@ -149,10 +149,10 @@ def queue_duplicates():
         return []
 
 def sync_queue():
-    """Catch up with the state.queue file, called holding queue_lock. Re-reads it when the other Mac has
+    """Catch up with the queue file, called holding queue_lock. Re-reads it when the other Mac has
     changed it, and folds in any copies iCloud made of it: a drawing either one lists is kept (in the
     file's order, the copy's extras after), and done if either says so. Better a drawing back in the
-    state.queue than one lost."""
+    queue than one lost."""
     if state.queue is None:
         state.queue = first_queue()
     dupes = queue_duplicates()
@@ -176,7 +176,7 @@ def sync_queue():
                 items.append(dict(i))
                 by_path[i["path"]] = items[-1]
     if dupes or (stamp is None and items):
-        write_queue(items)  # the merge, or a state.queue the file doesn't have yet
+        write_queue(items)  # the merge, or a queue the file doesn't have yet
     else:
         state.queue = {"items": items, "version": shared.get("version")}
         state.queue_stamp = stamp
@@ -195,14 +195,14 @@ def write_queue(items):
         places.write_atomic(QUEUE_FILE, json.dumps({"items": kept, "version": state.queue["version"]}))
         state.queue_stamp = queue_file_stamp()
     except OSError:
-        pass  # the state.queue still holds until the app restarts
+        pass  # the queue still holds until the app restarts
 
 def queue_entry(path, item_id, done):
     return {"id": item_id, "path": str(path), "name": path.name, "folder": display_path(path.parent),
             "done": bool(done)}
 
 def queue_mark_done_if_printed(root, printed):
-    """The open drawing, if it's in the state.queue, is done once every layer Plot would draw is printed:
+    """The open drawing, if it's in the queue, is done once every layer Plot would draw is printed:
     not skipped (%), not hidden in the file, not held back in Plot's own block."""
     if not places.CURRENT_PATH.exists():
         return

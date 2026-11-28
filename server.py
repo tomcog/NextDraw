@@ -61,7 +61,7 @@ from importers import (SAME_PAGE_IN, CMYK_CHANNELS, COMBINED_ATTR, FLAT_IMAGE_ED
 # What a request is allowed to say - the numbers and flags read out of it - is in cleaning.py.
 from cleaning import (BOOL_SETTINGS, FLOAT_SETTINGS, NUMERIC_SETTINGS, PRESET_NUMERIC, clean_hatch, clean_layers, clean_plot, clean_preset_settings, clean_rotation, clean_scale, clean_skip_tiny, clean_values)
 
-# Where everything lives on this Mac - the working folder, the open drawing, the state.queue, the
+# Where everything lives on this Mac - the working folder, the open drawing, the queue, the
 # presets, the folders drawings may be opened from - is in places.py.
 import places
 from places import (BUILT_IN_FOLDERS, BUNDLED_PRESETS, DRAWING_SUFFIXES, FOLDERS_FILE, HOST, ICLOUD_DRAWINGS, ICLOUD_DRIVE, ICLOUD_FOLDERS, IMPORT_SUFFIXES, LOCAL_QUEUE_FILE, OLD_JOBS, PLOT_HISTORY, PORT, PRESETS_FILE, QUEUE_FILE, ROOT, folder_names, move_in_old_jobs, saved_folders, write_saved_folders)
@@ -1458,7 +1458,7 @@ def put_plot_settings():
         return jsonify(version=state.shared_settings["version"])
 
 
-@app.get("/api/state.queue")
+@app.get("/api/queue")
 def get_queue():
     with queue_lock:
         sync_queue()
@@ -1466,19 +1466,19 @@ def get_queue():
         return jsonify(items=items, version=state.queue["version"])
 
 
-@app.put("/api/state.queue")
+@app.put("/api/queue")
 def put_queue():
-    """The whole state.queue as a page now has it - added to, reordered, an entry removed or ticked. Each
+    """The whole queue as a page now has it - added to, reordered, an entry removed or ticked. Each
     entry is a path and whether it's done; anything outside the folders drawings open from, or not an
     SVG or Illustrator file, is refused. A path listed twice is kept once, where it first comes."""
     body = request.json or {}
     raw = body.get("items")
     if not isinstance(raw, list):
-        return jsonify(error="The state.queue must be a list of drawings."), 400
+        return jsonify(error="The queue must be a list of drawings."), 400
     items, seen = [], set()
     for entry in raw:
         if not isinstance(entry, dict):
-            return jsonify(error="Each drawing in the state.queue needs its location."), 400
+            return jsonify(error="Each drawing in the queue needs its location."), 400
         path = allowed_path(entry.get("path", ""))
         if path is None or path.suffix.lower() not in DRAWING_SUFFIXES:
             return jsonify(error=f"{Path(str(entry.get('path', ''))).name or 'That file'} isn't a drawing the app can open."), 400
