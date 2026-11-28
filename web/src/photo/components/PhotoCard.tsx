@@ -7,7 +7,7 @@ import { SaveAs } from "../../shared/components/controls/SaveAs";
 import { panelIcon } from "../../shared/components/PanelToolbar";
 import { NumberField } from "../../shared/components/controls/NumberField";
 import controls from "../../shared/components/controls/controls.module.css";
-import { BLACK_SHARE, CENTER_DEFAULTS, KEY_FROM, mostColorsOf, MOST_LAYERS, MOST_SIDE_LAYERS, MOST_PASSES, paperToneOf, OUTLINE_DEFAULTS, paintDefaultsOf, SILHOUETTE_DEFAULTS, STREAM_DEFAULTS, ONE_LINE_DEFAULTS, ONE_LINE_MOST, SCRIBBLE_DEFAULTS, SKETCH_LINES, sketchLinesOf, type SketchLines, HILBERT_DEFAULTS, WAVE_DEFAULTS, ANGLE_PRESETS, centerModeOf, EDGE_DEFAULTS, hatchShortestOf, BUILT_IN_INK_SETS, inkSetOf, inksSaid, type InkSet, SQUIGGLE_DRAW, SQUIGGLE_INKSCAPE, SQUIGGLE_INKSCAPE_RANGES, SQUIGGLE_RANGES, coverSteps, squiggleDrawOf, squiggleInkscapeOf, type AnglePreset, type SquiggleDraw, type SquiggleInkscape, type PlateSet, photoMarks, photoMode, type Photo, type Plate } from "../../shared/lib/drawing/photo";
+import { BLACK_SHARE, CENTER_DEFAULTS, KEY_FROM, mostColorsOf, MOST_LAYERS, MOST_SIDE_LAYERS, MOST_PASSES, paperToneOf, OUTLINE_DEFAULTS, paintDefaultsOf, SILHOUETTE_DEFAULTS, STREAM_DEFAULTS, ONE_LINE_DEFAULTS, ONE_LINE_MOST, SCRIBBLE_DEFAULTS, SKETCH_LINES, sketchLinesOf, type SketchLines, HILBERT_DEFAULTS, RECURSIVE_DEFAULTS, RECURSIVE_REACH_MOST, type RecursiveWander, WAVE_DEFAULTS, ANGLE_PRESETS, centerModeOf, EDGE_DEFAULTS, hatchShortestOf, BUILT_IN_INK_SETS, inkSetOf, inksSaid, type InkSet, SQUIGGLE_DRAW, SQUIGGLE_INKSCAPE, SQUIGGLE_INKSCAPE_RANGES, SQUIGGLE_RANGES, coverSteps, squiggleDrawOf, squiggleInkscapeOf, type AnglePreset, type SquiggleDraw, type SquiggleInkscape, type PlateSet, photoMarks, photoMode, type Photo, type Plate } from "../../shared/lib/drawing/photo";
 import type { EdgeGen } from "../../shared/lib/drawing/edgeMask";
 import { MaskCard } from "./MaskCard";
 import { boxOf, type Shape } from "../../shared/lib/drawing/shapes";
@@ -968,6 +968,30 @@ export function PhotoCard({ shape, inksChanged, title, shapes, busy, targeted, l
                   </div>
                   {eachLayer("These settings")}
                 </>
+              ) : photo.style === "recursive" ? (
+                <>
+                  {/* No angles: the walk follows the tone, not a direction. */}
+                  <div className={styles.fillRow}>
+                    {/* How far one step of the walk goes - the grid it wanders over. */}
+                    <NumberField label="Step mm" min={0.1} max={10} step={0.1} value={photo.recursiveStepMm ?? RECURSIVE_DEFAULTS.stepMm} onChange={(recursiveStepMm) => actions.set({ recursiveStepMm })} />
+                    {/* How far a run may get from where it started before it stops: short, a scatter of tufts; long, roots across the whole picture. */}
+                    <NumberField label="Reach mm" min={1} max={RECURSIVE_REACH_MOST} step={5} value={photo.recursiveReachMm ?? RECURSIVE_DEFAULTS.reachMm} onChange={(recursiveReachMm) => actions.set({ recursiveReachMm })} />
+                  </div>
+                  {/* The band of tone it stays inside, 0 white to 100 black: narrow, one shell of tone; wide, everything from mid-grey down. */}
+                  <div className={styles.fillRow}>
+                    <NumberField label="From %" min={0} max={100} step={5} value={Math.round((photo.recursiveFrom ?? RECURSIVE_DEFAULTS.from) * 100)} onChange={(v) => actions.set({ recursiveFrom: v / 100 })} />
+                    <NumberField label="To %" min={0} max={100} step={5} value={Math.round((photo.recursiveTo ?? RECURSIVE_DEFAULTS.to) * 100)} onChange={(v) => actions.set({ recursiveTo: v / 100 })} />
+                  </div>
+                  {/* Svgurt's five neighbour rules, kept as they are: the first three branch into a tree, the last two take the first way that works and so draw one wandering line. */}
+                  <InputSelect size="md" label="Wandering" value={photo.recursiveWander ?? RECURSIVE_DEFAULTS.wander} onChange={(e) => actions.set({ recursiveWander: e.target.value as RecursiveWander })}>
+                    <option value="branch" title="Branches every way at once, into a tree">Branch</option>
+                    <option value="right" title="Branches, but only ever rightwards">Right</option>
+                    <option value="corner" title="Branches, but only ever up and to the right">Corner</option>
+                    <option value="trail" title="One line, going any way it can">Trail</option>
+                    <option value="drift" title="One line, going down and to the right">Drift</option>
+                  </InputSelect>
+                  {eachLayer("These settings")}
+                </>
               ) : photo.style === "hilbert" ? (
                 <>
                   {/* No angles: the curve runs square to the picture. */}
@@ -1136,6 +1160,8 @@ export function PhotoCard({ shape, inksChanged, title, shapes, busy, targeted, l
                     ? `${marks.strokes === 1 ? "One line" : `${marks.strokes.toLocaleString()} lines`}, ${((marks.lengthMm ?? 0) / 1000).toFixed(1)} m of drawing, folding finer where the image is darker: from Coarsest in the lightest parts down to Spacing in the blacks, ${photo.hilbertCurve === "peano" ? "a third" : "halving"} at each step.${photo.hilbertLift ? " The pen lifts where there's nothing to draw." : ""}`
                     : photo.style === "outlines"
                     ? `${marks.strokes.toLocaleString()} contours, along the image's edges and shapes. More lines follow finer changes of tone; more smoothing, only the big ones.`
+                    : photo.style === "recursive"
+                    ? `${marks.strokes.toLocaleString()} ${marks.strokes === 1 ? "run" : "runs"}, wandering a step at a time wherever the tone stays between From and To${photo.recursiveWander === "trail" || (photo.recursiveWander ?? RECURSIVE_DEFAULTS.wander) === "drift" ? ", each a single line that takes the first way it can go" : ", branching into a tree wherever there's more than one way on"}. Reach is how far one gets from where it started.`
                     : photo.style === "squiggle"
                     ? `${marks.strokes.toLocaleString()} ${marks.strokes === 1 ? "line" : "lines"}. Each row swings higher and waves tighter where the image is darker${photo.squiggleLift ? ", and lifts off where there's nothing to draw" : ", and runs on flat through white"}. As SquiggleDraw ${photo.squiggleVersion === "inkscape" ? "for Inkscape" : "in Processing"} draws it, with its controls and numbers.`
                     : photo.style === "waves"

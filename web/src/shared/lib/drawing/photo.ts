@@ -8,7 +8,7 @@ import { FIT_CENTERED, type FitAlign, type Margins } from "../geometry";
 import { edgeForLayer, edgeGenFromData, edgeGenKey, edgeKeep } from "./edgeMask";
 import { vignetted, vignetteFromData, vignetteKey, vignetteOn, vignetteStrength } from "./vignette";
 import { inksOf, parseProfile, usesBpc, type InkProfile } from "./icc";
-import type { AnglePreset, Bucket, FlatColour, FlatColours, InkSet, MaskSide, Photo, PhotoMarks, PhotoMask, Plate, SetInk, Tones } from "./photoTypes";
+import type { AnglePreset, Bucket, FlatColour, FlatColours, InkSet, MaskSide, Photo, PhotoMarks, PhotoMask, Plate, RecursiveWander, SetInk, Tones } from "./photoTypes";
 import { BLACK_SHARE, CARDINAL, CLASSIC, DEFAULT_DPI, FINDABLE, FLATTEN_LEAST, FLATTEN_LEAST_FLAT, FLATTEN_MOST, FLATTEN_SAMPLE, FLAT_LEAST, FLAT_LEAST_ASKED, FLAT_MERGE, FLAT_MOST_CANDIDATES, FLAT_NEAR, GOLDEN, MASK_EDGE, MOST_BLACK_POINT, MOST_COLORS, MOST_PAINT_COLORS, OUTLINE_DEFAULTS, PAPER_CHROMA, PAPER_LIGHTNESS, PEN_TEST_COLOURS, PHOTO_DEFAULTS, PLATE_OFF, SILHOUETTE_DEFAULTS, SKETCH_LINES, SQUIGGLE_DRAW, SQUIGGLE_INKSCAPE, WAVE_DEFAULTS, WORKING_EDGE } from "./photoDefaults";
 import type { SketchLines, SquiggleDraw, SquiggleInkscape } from "./photoDefaults";
 import { PLATE_SETS, adjuster, blurGrid, centerOn, chooseCovers, coverSteps, coverTone, dist2, fieldOf, hexLab, hexLinear, lab, labOfLinear, layerOf, linear, marksKey, mixOf, onePlate, paintField, paintRegions, plateSetOf, processingBlurred, separationListeners, separationOf, setSeparateNow, smoothedTones, toneSampler, withinReach } from "./photoSample";
@@ -18,16 +18,17 @@ import { hilbert } from "./effects/hilbert";
 import { oneLine } from "./effects/oneLine";
 import { outlines } from "./effects/outlines";
 import { paint } from "./effects/paint";
+import { recursive } from "./effects/recursive";
 import { scribble } from "./effects/scribble";
 import { silhouette } from "./effects/silhouette";
 import { sketchLines } from "./effects/sketch";
 import { squiggle, squiggleInkscape } from "./effects/squiggle";
 import { streamlines } from "./effects/streamlines";
 // The picture's own types live in photoTypes.ts; everything imports them from here as before.
-export type { AnglePreset, Fit, InkSet, Photo, PhotoPart, Plate, PlateSet, Separation, SeparationRequest, SetInk, Tones } from "./photoTypes";
+export type { AnglePreset, Fit, InkSet, Photo, PhotoPart, Plate, PlateSet, RecursiveWander, Separation, SeparationRequest, SetInk, Tones } from "./photoTypes";
 
 // The effects' numbers live in photoDefaults.ts; the cards import them from here as they always have.
-export { BAND_NAMES, BLACK_SHARE, CENTER_DEFAULTS, EDGE_DEFAULTS, FLATTEN_DEFAULT, FLATTEN_MOST, FLAT_ENOUGH, HILBERT_DEFAULTS, KEY_FROM, MASK_EDGE_PX, MOST_BLACK_POINT, MOST_LAYERS, MOST_PASSES, MOST_SIDE_LAYERS, ONE_LINE_DEFAULTS, ONE_LINE_MOST, OUTLINE_DEFAULTS, PHOTO_DEFAULTS, PLATE_OFF, SCRIBBLE_DEFAULTS, SILHOUETTE_DEFAULTS, SKETCH_LINES, SKETCH_RANGES, SQUIGGLE_DRAW, SQUIGGLE_INKSCAPE, SQUIGGLE_INKSCAPE_RANGES, SQUIGGLE_RANGES, STREAM_DEFAULTS, WAVE_DEFAULTS } from "./photoDefaults";
+export { BAND_NAMES, BLACK_SHARE, CENTER_DEFAULTS, EDGE_DEFAULTS, FLATTEN_DEFAULT, FLATTEN_MOST, FLAT_ENOUGH, HILBERT_DEFAULTS, KEY_FROM, MASK_EDGE_PX, MOST_BLACK_POINT, MOST_LAYERS, MOST_PASSES, MOST_SIDE_LAYERS, ONE_LINE_DEFAULTS, ONE_LINE_MOST, OUTLINE_DEFAULTS, PHOTO_DEFAULTS, PLATE_OFF, RECURSIVE_DEFAULTS, RECURSIVE_REACH_MOST, SCRIBBLE_DEFAULTS, SILHOUETTE_DEFAULTS, SKETCH_LINES, SKETCH_RANGES, SQUIGGLE_DRAW, SQUIGGLE_INKSCAPE, SQUIGGLE_INKSCAPE_RANGES, SQUIGGLE_RANGES, STREAM_DEFAULTS, WAVE_DEFAULTS } from "./photoDefaults";
 export type { SketchLines, SketchNumber, SquiggleDraw, SquiggleInkscape } from "./photoDefaults";
 // The engine lives in photoSample.ts; the cards import these from here as they always have.
 export { PLATE_SETS, adjuster, centerModeOf, contour, coverSteps, darknessAt, density, fitMenu, hexLinear, inkAtOf, lab, labOfLinear, layerOf, linear, neighbours, onePlate, paintDefaultsOf, paperToneOf, plateSetOf, platesOf, prune, separating, simplified, sketchLinesOf, solveSeparation, squiggleDrawOf, squiggleInkscapeOf, thin } from "./photoSample";
@@ -280,7 +281,8 @@ export const stemWithoutPlate = (name: string, pens: { name: string }[] = [], fa
 };
 
 export const LAYER_SETTINGS = [
-  "style", "angle", "spacingMm", "levels", "hatchSmoothMm", "hatchShortestMm", "rowMm", "waveMm", "squiggleAmpMm", "squiggleHeight", "squiggleJoin", "squiggleLift", "squiggleSmooth", "squiggleDraw", "squiggleVersion", "squiggleInkscape", "squiggleAngle", "contours", "smoothMm", "centerFrom", "centerSmoothMm", "centerShortestMm", "centerMode", "centerStraightMm", "centerLongMm", "centerCornerDeg", "edgeFrom", "edgeSmoothMm", "edgeShortestMm", "silhouetteFrom", "silhouetteSmoothMm", "silhouetteSmallestMm", "streamWidestMm", "streamPasses", "streamFlowMm", "scribbleLengthMm", "scribbleMinMm", "scribbleWiggle", "scribbleSegmentMm", "scribbleSeed", "sketchLines", "paintSmoothMm", "paintSmallestMm", "paintOutline", "lineDots", "lineLiftMm", "lineCurve", "lineAngle", "lineBias", "lineGrain", "lineContrast", "hilbertCoarsestMm", "hilbertLift", "hilbertCurve", "hilbertRound", "hilbertBlend", "hilbertAngle", "offsetMm",
+  "style", "angle", "spacingMm", "levels", "hatchSmoothMm", "hatchShortestMm", "rowMm", "waveMm", "squiggleAmpMm", "squiggleHeight", "squiggleJoin", "squiggleLift", "squiggleSmooth", "squiggleDraw", "squiggleVersion", "squiggleInkscape", "squiggleAngle", "contours", "smoothMm", "centerFrom", "centerSmoothMm", "centerShortestMm", "centerMode", "centerStraightMm", "centerLongMm", "centerCornerDeg", "edgeFrom", "edgeSmoothMm", "edgeShortestMm", "silhouetteFrom", "silhouetteSmoothMm", "silhouetteSmallestMm", "streamWidestMm", "streamPasses", "streamFlowMm", "scribbleLengthMm", "scribbleMinMm", "scribbleWiggle", "scribbleSegmentMm", "scribbleSeed", "sketchLines", "paintSmoothMm", "paintSmallestMm", "paintOutline", "lineDots", "lineLiftMm", "lineCurve", "lineAngle", "lineBias", "lineGrain", "lineContrast", "hilbertCoarsestMm", "hilbertLift", "hilbertCurve", "hilbertRound", "hilbertBlend", "hilbertAngle",
+  "recursiveStepMm", "recursiveFrom", "recursiveTo", "recursiveReachMm", "recursiveWander", "offsetMm",
   "band", "side", "paperTone", "ink", "regions", "region", "flat", "flatCount", "flatOwn", "key", "regionInks", "keyInk", "plate", "plates", "inkSet", "inkAt", "fitPaper", "penMm", "fitPairs", "fitOpaque",
 ] as const;
 
@@ -985,6 +987,7 @@ export function photoMarks(photo: Photo, w: number, h: number): PhotoMarks | nul
     : photo.style === "silhouette" ? silhouette(tones, photo, w, h)
     : photo.style === "edges" ? edges(tones, photo, w, h)
     : photo.style === "paint" ? paint(tones, photo, w, h)
+    : photo.style === "recursive" ? recursive(tones, photo, w, h)
     : hatch(hatchTones, photo, w, h);
   if (marksCache.size > 24) marksCache.delete(marksCache.keys().next().value!);
   marksCache.set(key, made);
@@ -1469,8 +1472,11 @@ function waves(tones: Tones, photo: Photo, w: number, h: number): PhotoMarks {
 
 // ---------- Squiggle ----------
 
-const SAVED_STYLES = ["waves", "squiggle", "streamlines", "scribble", "sketch", "oneline", "hilbert", "outlines", "centerlines", "silhouette", "edges", "paint"] as const;
+const SAVED_STYLES = ["waves", "squiggle", "streamlines", "scribble", "sketch", "oneline", "hilbert", "outlines", "centerlines", "silhouette", "edges", "paint", "recursive"] as const;
 const isSavedStyle = (v: unknown): v is (typeof SAVED_STYLES)[number] => (SAVED_STYLES as readonly unknown[]).includes(v);
+
+const WANDERS = ["branch", "right", "corner", "trail", "drift"] as const;
+const isWander = (v: unknown): v is RecursiveWander => (WANDERS as readonly unknown[]).includes(v);
 
 /** A photo read back from a saved drawing: only a picture and numbers are kept, so check them on the way in. */
 /**
@@ -1564,6 +1570,11 @@ export function photoFromData(raw: Record<string, unknown>): Photo | null {
     ...(Number.isFinite(Number(raw.hilbert_round)) && raw.hilbert_round !== undefined ? { hilbertRound: Number(raw.hilbert_round) } : {}),
     ...(Number.isFinite(Number(raw.hilbert_blend)) && raw.hilbert_blend !== undefined ? { hilbertBlend: Number(raw.hilbert_blend) } : {}),
     ...(Number.isFinite(Number(raw.hilbert_angle)) && raw.hilbert_angle !== undefined ? { hilbertAngle: Number(raw.hilbert_angle) } : {}),
+    ...(Number.isFinite(Number(raw.recursive_step_mm)) && raw.recursive_step_mm !== undefined ? { recursiveStepMm: Number(raw.recursive_step_mm) } : {}),
+    ...(Number.isFinite(Number(raw.recursive_from)) && raw.recursive_from !== undefined ? { recursiveFrom: Number(raw.recursive_from) } : {}),
+    ...(Number.isFinite(Number(raw.recursive_to)) && raw.recursive_to !== undefined ? { recursiveTo: Number(raw.recursive_to) } : {}),
+    ...(Number.isFinite(Number(raw.recursive_reach_mm)) && raw.recursive_reach_mm !== undefined ? { recursiveReachMm: Number(raw.recursive_reach_mm) } : {}),
+    ...(isWander(raw.recursive_wander) ? { recursiveWander: raw.recursive_wander } : {}),
     ...Object.fromEntries((["line_curve", "line_angle", "line_bias", "line_grain", "line_contrast"] as const)
       .filter((k) => raw[k] !== undefined && Number.isFinite(Number(raw[k])))
       .map((k) => [{ line_curve: "lineCurve", line_angle: "lineAngle", line_bias: "lineBias", line_grain: "lineGrain", line_contrast: "lineContrast" }[k], Number(raw[k])])),
@@ -1683,6 +1694,11 @@ export const photoData = (p: Photo) => ({
   ...(p.hilbertRound ? { hilbert_round: p.hilbertRound } : {}),
   ...(p.hilbertBlend ? { hilbert_blend: p.hilbertBlend } : {}),
   ...(p.hilbertAngle ? { hilbert_angle: p.hilbertAngle } : {}),
+  ...(p.recursiveStepMm !== undefined ? { recursive_step_mm: p.recursiveStepMm } : {}),
+  ...(p.recursiveFrom !== undefined ? { recursive_from: p.recursiveFrom } : {}),
+  ...(p.recursiveTo !== undefined ? { recursive_to: p.recursiveTo } : {}),
+  ...(p.recursiveReachMm !== undefined ? { recursive_reach_mm: p.recursiveReachMm } : {}),
+  ...(p.recursiveWander ? { recursive_wander: p.recursiveWander } : {}),
   ...(p.lineDots !== undefined ? { line_dots: p.lineDots } : {}),
   ...(p.lineCurve ? { line_curve: p.lineCurve } : {}),
   ...(p.lineAngle ? { line_angle: p.lineAngle } : {}),

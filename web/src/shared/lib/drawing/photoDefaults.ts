@@ -126,6 +126,15 @@ export const SQUIGGLE_INKSCAPE_RANGES: Record<"rows" | "cols" | "freq" | "amp", 
 
 /** What outlines start from: a handful of contours, a millimetre's detail smoothed away. */
 /** The Hilbert curve's coarsest square to start with, in mm. */
+/**
+ * What Recursive starts from: steps a millimetre and a half apart, wandering anywhere from mid-grey
+ * down to black, a run reaching 60 mm from where it began, drifting as Svgurt drifts by default.
+ */
+export const RECURSIVE_DEFAULTS = { stepMm: 1.5, from: 0.35, to: 1, reachMm: 60, wander: "drift" as const };
+
+/** The furthest a Recursive run may be asked to reach, in mm: beyond this the walk is too deep to be quick. */
+export const RECURSIVE_REACH_MOST = 1000;
+
 export const HILBERT_DEFAULTS = { coarsestMm: 6 };
 /** The longer side of the grid the Hilbert curve reads the tone from. */
 

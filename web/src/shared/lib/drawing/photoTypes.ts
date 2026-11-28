@@ -121,7 +121,7 @@ export interface Photo {
    * draws nothing until an effect is picked again. Its picture, place and split stay.
    */
   idle?: boolean;
-  style?: "hatch" | "waves" | "squiggle" | "streamlines" | "scribble" | "sketch" | "oneline" | "hilbert" | "outlines" | "centerlines" | "silhouette" | "edges" | "paint";
+  style?: "hatch" | "waves" | "squiggle" | "streamlines" | "scribble" | "sketch" | "oneline" | "hilbert" | "outlines" | "centerlines" | "silhouette" | "edges" | "paint" | "recursive";
   /**
    * Edges: how sharp a change of tone, 0 to 1 against the picture's sharpest, counts as an edge - the
    * line where a wall meets a ceiling, round a window. Lower finds fainter edges.
@@ -131,6 +131,19 @@ export interface Photo {
   edgeSmoothMm?: number;
   /** Edges: edges shorter than this are left out, in mm. */
   edgeShortestMm?: number;
+  /** Recursive: how far each step of the walk goes, in mm on the page - the grid it wanders over. */
+  recursiveStepMm?: number;
+  /**
+   * Recursive: the band of tone the walk stays inside, 0 white to 1 black. It enters a point only
+   * where the tone is at least `recursiveFrom` and at most `recursiveTo`, so a narrow band draws one
+   * shell of tone and a wide one fills everything from mid-grey down.
+   */
+  recursiveFrom?: number;
+  recursiveTo?: number;
+  /** Recursive: how far a run may wander from where it started, in mm, before it stops. */
+  recursiveReachMm?: number;
+  /** Recursive: which of Svgurt's five neighbour rules the walk follows. */
+  recursiveWander?: RecursiveWander;
   /** Hilbert curve: the largest its squares get, in mm, however light - so light areas still meander. */
   hilbertCoarsestMm?: number;
   /** Hilbert curve: lift the pen where this layer has nothing to draw, rather than meandering on through white. */
@@ -488,6 +501,9 @@ export interface PhotoPart {
 export type MaskSide = "top" | "right" | "bottom" | "left";
 
 export type AnglePreset = "classic" | "complementary" | "cardinal" | "golden" | "uniform";
+
+/** How Recursive's walk picks its next step: Svgurt's five neighbour rules, named for what they do. */
+export type RecursiveWander = "branch" | "right" | "corner" | "trail" | "drift";
 
 export interface Tones {
   w: number;
