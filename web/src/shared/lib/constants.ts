@@ -115,6 +115,17 @@ export function paperSizeIdOf(w: number, h: number): string {
   return match?.id ?? "custom";
 }
 
+/**
+ * The paper as it goes on the plotter: long edge along X, always (docs/plot.md, Tom, 2026-11-23).
+ * Which way the sheet lies isn't offered in Plot, so a width and height from anywhere - the drawing's
+ * file, Studio or Image, another Plot page, a typed size - is put that way round. Anything without
+ * both numbers is left as it is.
+ */
+export function longEdgeAcross<T extends { paper_w?: number; paper_h?: number }>(paper: T): T {
+  const { paper_w: w, paper_h: h } = paper;
+  return w && h && w < h ? { ...paper, paper_w: h, paper_h: w } : paper;
+}
+
 // Carriage step sizes per unit, in that unit.
 export const STEPS = { mm: [1, 10, 50], in: [0.05, 0.5, 2] } as const;
 

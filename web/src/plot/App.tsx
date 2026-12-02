@@ -3,7 +3,7 @@ import { Button, Card } from "@tomcoggia/ui";
 import styles from "./App.module.css";
 import { isSvgFile, useFileDrop } from "../shared/lib/useFileDrop";
 import { api, postJSON } from "../shared/lib/api";
-import { barrelOffsetMm, BUSY_STATES, DEFAULT_SETTINGS, IDRAW_MODEL, NONE_PEN, PAPER_SIZES, paperSizeIdOf, penWidthOf, PLOTTING_STATES, PRESET_FIELD_NAMES, PRESET_FIELDS, STEPS, STORAGE } from "../shared/lib/constants";
+import { barrelOffsetMm, BUSY_STATES, DEFAULT_SETTINGS, IDRAW_MODEL, NONE_PEN, PAPER_SIZES, paperSizeIdOf, penWidthOf, PLOTTING_STATES, PRESET_FIELD_NAMES, PRESET_FIELDS, STEPS, STORAGE, longEdgeAcross } from "../shared/lib/constants";
 import { cleanNote, fmtLen, listOf, marginsSaid } from "../shared/lib/format";
 import { lightness } from "../shared/lib/color";
 import { fitsOnBed, fitsOnPaper, footprint, marginsTimes, marginsTurned, minPlacement, turnedFootprint, type Margins } from "../shared/lib/geometry";
@@ -104,7 +104,7 @@ function loadActivePreset(): string | null {
 
 export default function App() {
   const [info, setInfo] = useState<Info | null>(null);
-  const [settings, setSettings] = useState<Settings>(() => ({ ...DEFAULT_SETTINGS, ...(load<Partial<Settings>>(STORAGE.settings) ?? {}) }));
+  const [settings, setSettings] = useState<Settings>(() => longEdgeAcross({ ...DEFAULT_SETTINGS, ...(load<Partial<Settings>>(STORAGE.settings) ?? {}) }));
   const [presets, setPresets] = useState<Preset[]>([]);
   const [activePreset, setActivePreset] = useState<string | null>(loadActivePreset);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -581,7 +581,8 @@ export default function App() {
   const synced = useRef<{ settings: Settings; preset: string | null } | null>(null); // the same, as values
   refs.current.settingsUnsent = sharedReady && sharedKey !== syncedKey.current;
   const takeShared = useCallback((shared: SharedSettings) => {
-    const next = { ...DEFAULT_SETTINGS, ...shared.settings };
+    // Long edge across, whatever another page or an older version left there.
+    const next = longEdgeAcross({ ...DEFAULT_SETTINGS, ...shared.settings });
     syncedKey.current = sortedJSON({ settings: next, preset: shared.preset });
     synced.current = { settings: next, preset: shared.preset };
     refs.current.settingsVersion = shared.version;
@@ -769,7 +770,9 @@ export default function App() {
     // otherwise swap the chosen pen, and its pen positions and speeds with it, in the middle of
     // setting up a plot. The tool the page remembers stays chosen until it's changed by hand. Plot
     // still writes `tool` into the file, because Studio reads it to draw in the right ink.
-    const patch = { ...(plot?.paper ?? {}) };
+    // The sheet long edge across, however the file has it: Studio and Image write a drawing with no
+    // sheet chosen at its own size, which for a tall piece is a tall sheet.
+    const patch = longEdgeAcross({ ...(plot?.paper ?? {}) });
     if (Object.keys(patch).length) {
       refs.current.settings = { ...refs.current.settings, ...patch };
       setSettings((prev) => ({ ...prev, ...patch }));
@@ -787,10 +790,10 @@ export default function App() {
   // sits on the bed stays as it is here.
   const takePaper = useCallback((plot: Plot) => {
     const { paper_size, paper_w, paper_h, paper_color } = plot.paper ?? {};
-    const patch: Partial<Settings> = {
+    const patch: Partial<Settings> = longEdgeAcross({
       ...(paper_w && paper_h ? { paper_w, paper_h, ...(paper_size ? { paper_size } : {}) } : {}),
       ...(paper_color ? { paper_color } : {}),
-    };
+    });
     const was = refs.current.settings;
     if (!Object.entries(patch).some(([k, v]) => was[k as keyof Settings] !== v)) return;
     refs.current.settings = { ...was, ...patch };
@@ -1532,7 +1535,7 @@ export default function App() {
     if (size?.w && size.h) {
       // The sheet goes in long edge across the plotter, always (Tom, 2026-11-23): which way it lies
       // is not the user's to choose here, so a size from the list lands that way round.
-      updateSettings({ paper_size: id, paper_w: Math.max(size.w, size.h), paper_h: Math.min(size.w, size.h) });
+      updateSettings(longEdgeAcross({ paper_size: id, paper_w: size.w, paper_h: size.h }));
     } else {
       updateSettings({ paper_size: id });
     }
@@ -2261,7 +2264,7 @@ export default function App() {
                   disabled={plotting}
                   onSize={pickPaperSize}
                   // Turned or typed, the paper is named by its size: Custom, unless it is one of the list's.
-                  onDimensions={(paper_w, paper_h) => updateSettings({ paper_size: "custom", paper_w, paper_h })}
+                  onDimensions={(paper_w, paper_h) => updateSettings(longEdgeAcross({ paper_size: "custom", paper_w, paper_h }))}
                 />
                 {/* Where that artboard lands on the sheet, and which way round - straight into the
                   card, under no heading of its own. Layout is the same question in all three apps -
