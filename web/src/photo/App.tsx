@@ -841,7 +841,10 @@ export default function App() {
   const vignetteSection = chosen?.photo && vignetteCard ? <VignetteCard photo={chosen.photo} set={setPhotoOf} /> : null;
 
   // The chosen photo's card: how it's turned into lines.
-  const photoCard = chosen?.photo ? (
+  // The photo's cards, in two parts: the Image card itself, which goes above Layout, and the rest -
+  // the Layers, Adjustments, Vignette and mask cards and the effects - which go below it (Tom,
+  // 2026-12-01). One PhotoCard draws either part, so each is rendered on its own.
+  const photoCards = (part: "image" | "rest") => chosen?.photo ? (
     <PhotoCard
       shape={chosen as Shape & { photo: Photo }}
       // Whether the pens are still the ones the ink set chose: changed by hand, the menu says so
@@ -856,12 +859,12 @@ export default function App() {
       layerCount={photoLayerIds.length}
       shownName={active?.name ?? ""}
       penWidthMm={penWidthMm}
-      infoCard={infoCard}
-      effectCards={effectCards}
-      layersCard={layersSection}
-      adjustCard={adjustSection}
-      vignetteCard={vignetteSection}
-      maskCard={maskCard}
+      infoCard={part === "image" && infoCard}
+      effectCards={part === "rest" && effectCards}
+      layersCard={part === "rest" ? layersSection : undefined}
+      adjustCard={part === "rest" ? adjustSection : undefined}
+      vignetteCard={part === "rest" ? vignetteSection : undefined}
+      maskCard={part === "rest" && maskCard}
       actions={{
         replace: () => setBrowsing("replace"),
         savePreset,
@@ -938,18 +941,7 @@ export default function App() {
           <div className={`${styles.cardBody} ${controls.cardSections}`}>{toolSection}</div>
         </Card>
       )}
-      {/* The page and what sits on it, one card: the margins above the buttons that use them. */}
-      {artboardCard && (
-        <Card variant="flat" className={styles.controls}>
-          <div className={`${styles.cardBody} ${controls.cardSections}`}>
-            <Section title="Layout" icon={panelIcon("layout")} collapsibleKey="artboard-artwork">
-              {artboardSection}
-              {artworkSection}
-            </Section>
-          </div>
-        </Card>
-      )}
-      {photoCard}
+      {photoCards("image")}
       {/* The image card with no photo yet: the way to open one, where its settings will be. */}
       {!chosen?.photo && infoCard && (
         <Card variant="flat" className={styles.controls}>
@@ -963,6 +955,19 @@ export default function App() {
           </div>
         </Card>
       )}
+      {/* The page and what sits on it, one card: the margins above the buttons that use them. Under
+        the Image card, as its button is under Image's (Tom, 2026-12-01). */}
+      {artboardCard && (
+        <Card variant="flat" className={styles.controls}>
+          <div className={`${styles.cardBody} ${controls.cardSections}`}>
+            <Section title="Layout" icon={panelIcon("layout")} collapsibleKey="artboard-artwork">
+              {artboardSection}
+              {artworkSection}
+            </Section>
+          </div>
+        </Card>
+      )}
+      {photoCards("rest")}
     </>
   );
 
@@ -1128,8 +1133,8 @@ export default function App() {
             cards={[
               { key: "file", on: fileCard, toggle: () => setFileCard((on) => !on) },
               { key: "pen", on: penCard, toggle: () => setPenCard((on) => !on) },
-              { key: "layout", on: artboardCard, toggle: () => setArtboardCard((on) => !on) },
               { key: "image", on: infoCard, toggle: () => setInfoCard((on) => !on) },
+              { key: "layout", on: artboardCard, toggle: () => setArtboardCard((on) => !on) },
             ]}
           />
           {/* The image's layers and its adjustments, a toolbar of their own. */}
