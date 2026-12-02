@@ -258,8 +258,10 @@ export function PhotoCard({ shape, inksChanged, title, shapes, busy, targeted, l
                         </>
                       );
                     })();
-  // Silhouette and Edges are one layer each: no tones or colors to divide.
-  const splits = photo.separation || (effect.key !== "silhouette" && effect.key !== "edges");
+  // Silhouette, Edges and Centerlines are one layer each: no tones or colors to divide. A centerline
+  // is a stroke in the picture drawn once down its middle, so a second layer only traces the same
+  // strokes again - and the dark/light pens split never reached it at all (Tom, 2026-11-28).
+  const splits = photo.separation || (effect.key !== "silhouette" && effect.key !== "edges" && effect.key !== "centerlines");
   // How the photo is split into pens: B&W, CMYK or Colour, with that mode's own settings. The whole
   // drawing's - in the Color mode card, above every effect's own card.
   // Separations - a Multichannel file's channels, or a folder's plates - can be joined into one picture
