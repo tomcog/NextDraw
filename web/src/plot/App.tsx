@@ -48,7 +48,7 @@ import { PresetSection } from "./components/controls/PresetSection";
 import { PaperSection } from "../shared/components/controls/PaperSection";
 import { DEFAULT_TRIM, TrimMarksSection } from "./components/controls/TrimMarksSection";
 import { BlocksSection, SignatureSection } from "./components/controls/SignatureSection";
-import { againstMargins, blocksStamp, signatureStamp } from "../shared/lib/drawing/plotStamps";
+import { againstArtwork, blocksStamp, signatureStamp } from "../shared/lib/drawing/plotStamps";
 import { SIGNATURE_FONT } from "../shared/lib/drawing/signature";
 import type { Page } from "../shared/lib/drawing/shapes";
 import { PanelToolbar, panelIcon } from "../shared/components/PanelToolbar";
@@ -762,9 +762,9 @@ export default function App() {
     takeDropOf(plot);
     // Trim marks are the same on every print now, so a drawing saved with other numbers takes these.
     setTrimMarks(plot?.trim ? { ...plot.trim, ...DEFAULT_TRIM } : null);
-    // Read against the margins, whatever the drawing stored: that is the one reference now.
-    setBlocks(againstMargins(plot?.blocks));
-    setSignature(againstMargins(plot?.signature));
+    // Read against the artwork, whatever the drawing stored: that is the one reference now (2026-12-01).
+    setBlocks(againstArtwork(plot?.blocks));
+    setSignature(againstArtwork(plot?.signature));
     // The drawing tool is deliberately NOT taken from the file. It stands for the pen actually in the
     // holder, and a file can arrive at any moment - saved from Studio, synced from odin - which would
     // otherwise swap the chosen pen, and its pen positions and speeds with it, in the middle of
