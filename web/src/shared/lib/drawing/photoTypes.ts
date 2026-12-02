@@ -214,6 +214,12 @@ export interface Photo {
   /** Centerlines: lines and whiskers shorter than this are left out, in mm. */
   centerShortestMm?: number;
   /**
+   * Centerlines: a line that starts within this many mm of where the last one ended carries on from
+   * it, pen down, across the gap - fewer separate lines and pen lifts, nothing left out (Tom,
+   * 2026-12-01). Absent or 0, every line is its own.
+   */
+  centerJoinMm?: number;
+  /**
    * Centerlines: how lines are drawn - smooth curves; straight segments, straight edges dead straight
    * and every corner sharp; or mixed, straight where the line runs straight and curved where it bends.
    * Absent, curves - or straight, for a drawing saved with only `centerStraightMm`, before mixed.

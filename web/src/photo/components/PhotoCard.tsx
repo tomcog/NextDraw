@@ -838,6 +838,11 @@ export function PhotoCard({ shape, inksChanged, title, shapes, busy, targeted, l
                     <NumberField label="Smoothing" unit="mm" min={0} max={5} step={0.05} value={photo.centerSmoothMm ?? CENTER_DEFAULTS.smoothMm} onChange={(centerSmoothMm) => actions.set({ centerSmoothMm })} />
                     <NumberField label="Shortest" unit="mm" min={0} max={20} step={0.25} value={photo.centerShortestMm ?? CENTER_DEFAULTS.shortestMm} onChange={(centerShortestMm) => actions.set({ centerShortestMm })} />
                   </div>
+                  {/* Joining, not dropping: Shortest leaves out what is too short to keep, this keeps
+                    everything and carries a line on into the next where they nearly meet. */}
+                  <div className={styles.fillRow} title="A line that starts within this of where the last one ended carries on from it, pen down: fewer separate lines, nothing left out. 0 joins nothing">
+                    <NumberField label="Join within" unit="mm" min={0} max={20} step={0.25} value={photo.centerJoinMm ?? CENTER_DEFAULTS.joinMm} onChange={(centerJoinMm) => actions.set({ centerJoinMm: Math.max(0, centerJoinMm) })} />
+                  </div>
                   {lineModes}
                 </>
               ) : photo.style === "streamlines" ? (

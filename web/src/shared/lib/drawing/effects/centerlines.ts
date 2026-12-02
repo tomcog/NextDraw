@@ -10,7 +10,8 @@ import { fitNodes, pathData } from "../path";
 
 export function edges(tones: Tones, photo: Photo, w: number, h: number): PhotoMarks {
   const traced = edgesOn(tones, photo, w, h);
-  const marks = centerlines(tones, { ...photo, centerShortestMm: photo.edgeShortestMm ?? EDGE_DEFAULTS.shortestMm, centerMode: photo.centerMode ?? "mixed" }, w, h, traced);
+  // Edges joins nothing: Join within is Centerlines' own setting.
+  const marks = centerlines(tones, { ...photo, centerShortestMm: photo.edgeShortestMm ?? EDGE_DEFAULTS.shortestMm, centerJoinMm: 0, centerMode: photo.centerMode ?? "mixed" }, w, h, traced);
   return { ...marks, widthMm: undefined };
 }
 
@@ -105,6 +106,32 @@ export function centerlines(tones: Tones, photo: Photo, w: number, h: number, tr
       : mode === "mixed" ? mixedLine(pts, within, long, corners, fitTol)
         : fitNodes(pts, fitTol, corners));
   }
-  const ordered = shortTravel(strokes);
+  const ordered = joinNear(shortTravel(strokes), Math.max(0, photo.centerJoinMm ?? CENTER_DEFAULTS.joinMm) / 25.4);
   return { passes: [pathData(ordered)], strokes: ordered.length, widthMm, circles };
+}
+
+/**
+ * Join within: the lines in the order they are drawn, each one that starts within `gap` (inches) of
+ * where the last ended carried on from it, pen down, by a straight step across the gap. Nothing is
+ * left out - the lines are the same, there are just fewer of them to lift the pen between (Tom,
+ * 2026-12-01). The order is shortTravel's, which already starts each line at whichever of its ends
+ * is nearest, so the gaps being bridged are the shortest ones there are.
+ */
+export function joinNear(strokes: Node[][], gap: number): Node[][] {
+  if (!(gap > 0)) return strokes;
+  const out: Node[][] = [];
+  for (const s of strokes) {
+    const last = out[out.length - 1];
+    const a = last?.[last.length - 1];
+    const b = s[0];
+    if (!a || !b || Math.hypot(b.x - a.x, b.y - a.y) > gap) {
+      out.push(s);
+      continue;
+    }
+    // Where the two meet exactly, one node; otherwise the next line's first node, reached straight.
+    const meets = Math.hypot(b.x - a.x, b.y - a.y) < 1e-9;
+    const first: Node = meets ? { ...a, ...(b.out ? { out: b.out } : {}) } : { x: b.x, y: b.y, ...(b.out ? { out: b.out } : {}) };
+    out[out.length - 1] = [...(meets ? last.slice(0, -1) : last), first, ...s.slice(1)];
+  }
+  return out;
 }

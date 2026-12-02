@@ -169,7 +169,7 @@ export const OUTLINE_DEFAULTS = { contours: 6, smoothMm: 1 };
 /** What centerlines start from: anything darker than half-way is a line; a fifth of a millimetre smoothed. */
 
 /** What centerlines start from: anything darker than half-way is a line; a fifth of a millimetre smoothed. */
-export const CENTER_DEFAULTS = { from: 0.5, smoothMm: 0.2, shortestMm: 1, straightMm: 0.3, longMm: 3 };
+export const CENTER_DEFAULTS = { from: 0.5, smoothMm: 0.2, shortestMm: 1, straightMm: 0.3, longMm: 3, joinMm: 0 };
 /** Edges' starting numbers: a quarter of the sharpest change of tone, smoothed half a millimetre, 3 mm the shortest edge. */
 
 /** Edges' starting numbers: a quarter of the sharpest change of tone, smoothed half a millimetre, 3 mm the shortest edge. */
