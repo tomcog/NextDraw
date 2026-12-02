@@ -10,6 +10,10 @@
 // A path is each stroke the pen makes on its own: every subpath of a <path> (a new one at each M or
 // m), and each line, polyline, polygon, rect, circle, ellipse and <use> as one. Counted in the file's
 // order across every layer, hidden ones too, but not the unplotted "%" layers, text, defs or metadata.
+//
+// Or, counting pieces: every stroke cut into runs of `piece` segments (one step of the line each), and
+// each run counted as a path - for drawings of a few very long strokes, where dropping strokes would
+// drop whole colors. Lines, polylines and polygons are cut like paths; the other shapes stay whole.
 
 export type DropMode = "random" | "nth";
 
@@ -23,9 +27,15 @@ export interface DropPaths {
   every: number;
   /** ...starting with this one, 1 to `every`. */
   start: number;
+  /** What a path is: each stroke, or each run of `piece` segments of a stroke. */
+  unit: DropUnit;
+  /** Pieces: how many segments, 2-1000. */
+  piece: number;
 }
 
-export const DROP_DEFAULT: DropPaths = { mode: "random", percent: 30, seed: 1, every: 3, start: 1 };
+export type DropUnit = "strokes" | "pieces";
+
+export const DROP_DEFAULT: DropPaths = { mode: "random", percent: 30, seed: 1, every: 3, start: 1, unit: "strokes", piece: 20 };
 
 export const newDropSeed = () => Math.floor(Math.random() * 2 ** 31);
 
@@ -45,6 +55,8 @@ export function cleanDropPaths(raw: unknown): DropPaths | null {
     seed: whole(r.seed, 0, 2 ** 31 - 1, DROP_DEFAULT.seed),
     every,
     start: Math.max(1, Math.min(every, whole(r.start, 1, 100, DROP_DEFAULT.start))),
+    unit: r.unit === "pieces" ? "pieces" : "strokes",
+    piece: whole(r.piece, 2, 1000, DROP_DEFAULT.piece),
   };
 }
 
@@ -150,36 +162,102 @@ const inkscape = (el: Element, name: string) => el.getAttributeNS(INKSCAPE_NS, n
 const unplottedLayer = (el: Element) =>
   inkscape(el, "groupmode") === "layer" && (inkscape(el, "label") ?? "").startsWith("%");
 
+const POINTS = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
+
+/** A line, polyline or polygon as the strokes a path would be: strokes_of() in droppaths.py. */
+function strokesOf(el: Element, name: string): Segment[][] {
+  if (name === "path") return subpaths(el.getAttribute("d") ?? "");
+  if (name === "line") {
+    const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((k) => Number(el.getAttribute(k) || 0));
+    if ([x1, y1, x2, y2].some((v) => !Number.isFinite(v))) return [];
+    return [[["M", [x1, y1]], ["L", [x2, y2]]]];
+  }
+  const nums = (el.getAttribute("points") ?? "").match(POINTS)?.map(Number) ?? [];
+  const pts: [number, number][] = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]);
+  if (!pts.length) return [];
+  const stroke: Segment[] = [["M", pts[0]], ...pts.slice(1).map((p): Segment => ["L", p])];
+  return [name === "polygon" ? [...stroke, ["Z", []]] : stroke];
+}
+
+/** Where a segment leaves the pen: end_of() in droppaths.py. */
+function endOf(cmd: string, args: number[], x: number, y: number, sx: number, sy: number): [number, number] {
+  const lower = cmd.toLowerCase(), rel = cmd !== cmd.toUpperCase();
+  if (lower === "z") return [sx, sy];
+  if (lower === "h") return [rel ? x + args[0] : args[0], y];
+  if (lower === "v") return [x, rel ? y + args[0] : args[0]];
+  return rel ? [x + args[args.length - 2], y + args[args.length - 1]] : [args[args.length - 2], args[args.length - 1]];
+}
+
+/** What is left of a stroke keeping only some of its segments: cut() in droppaths.py. */
+function cut(stroke: Segment[], keep: (i: number) => boolean): Segment[][] {
+  const out: Segment[][] = [];
+  let [x, y] = stroke[0][1];
+  const [sx, sy] = [x, y];
+  let pen = false;
+  stroke.slice(1).forEach(([cmd, args], i) => {
+    if (keep(i)) {
+      if (!pen) {
+        out.push([["M", [x, y]]]);
+        pen = true;
+      }
+      out[out.length - 1].push(cmd === "Z" || cmd === "z" ? ["L", [sx, sy]] : [cmd, args]);
+    } else pen = false;
+    [x, y] = endOf(cmd, args, x, y, sx, sy);
+  });
+  return out;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
 /**
  * Leave the dropped paths out of a parsed drawing, in place: drop_paths() in droppaths.py. Returns how
- * many strokes went, of how many there are to plot.
+ * many strokes - or pieces - went, of how many there are to plot.
  */
 export function dropPathsIn(root: Element, rule: DropPaths): { dropped: number; counted: number } {
+  const pieces = rule.unit === "pieces", size = rule.piece;
   let count = 0, gone = 0;
   const doomed: Element[] = [];
+  const one = () => {
+    const out = isDropped(rule, count);
+    count++;
+    if (out) gone++;
+    return out;
+  };
   const walk = (el: Element) => {
     const name = el.localName;
     if (SKIPPED.has(name) || (name === "g" && unplottedLayer(el))) return;
-    if (name === "path") {
-      const strokes = subpaths(el.getAttribute("d") ?? "");
+    if (name === "path" || (pieces && (name === "line" || name === "polyline" || name === "polygon"))) {
       const kept: Segment[][] = [];
-      for (const sub of strokes) {
-        if (isDropped(rule, count)) gone++;
-        else kept.push(sub);
-        count++;
+      let changed = false;
+      for (const stroke of strokesOf(el, name)) {
+        const steps = stroke.length - 1;
+        if (!pieces || steps <= size) {
+          if (one()) changed = true;
+          else kept.push(stroke);
+          continue;
+        }
+        const goneHere = Array.from({ length: Math.ceil(steps / size) }, one);
+        if (goneHere.some(Boolean)) {
+          changed = true;
+          kept.push(...cut(stroke, (i) => !goneHere[Math.floor(i / size)]));
+        } else kept.push(stroke);
       }
-      if (kept.length < strokes.length) {
-        if (kept.length) el.setAttribute("d", write(kept));
-        else doomed.push(el);
+      if (changed) {
+        if (!kept.length) doomed.push(el);
+        else if (name === "path") el.setAttribute("d", write(kept));
+        else {
+          // A line or polyline cut into pieces is a path now.
+          const path = el.ownerDocument.createElementNS(el.namespaceURI ?? SVG_NS, "path");
+          for (const a of [...el.attributes]) if (!["x1", "y1", "x2", "y2", "points"].includes(a.name)) path.setAttribute(a.name, a.value);
+          path.setAttribute("d", write(kept));
+          el.replaceWith(path);
+        }
       }
       return;
     }
     if (SHAPES.has(name)) {
-      if (isDropped(rule, count)) {
-        gone++;
-        doomed.push(el);
-      }
-      count++;
+      if (one()) doomed.push(el);
       return;
     }
     for (const child of [...el.children]) walk(child);

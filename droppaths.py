@@ -11,6 +11,14 @@ counted in the order the file has them, across every layer - the hidden ones too
 layer at a time drops the same paths as plotting them all - but not the unplotted layers whose names
 start with "%", nor text, nor anything in defs or metadata.
 
+Or, counting pieces (unit "pieces", added the same day): every stroke cut into runs of `piece`
+segments - a segment being one step of the line, point to point or one curve - and each run counted
+as a path. That is for drawings made of a few very long strokes, like an Image effect that draws each
+color as one unbroken line: there are only as many strokes as layers, so dropping strokes drops whole
+colors, while dropping pieces thins the line along its length. Lines, polylines and polygons are cut
+the same way as paths; rects, circles, ellipses and <use> stay one piece each. Pieces that are kept
+next to one another stay one stroke, so a gap costs one pen lift, not two.
+
 Which ones go:
 - random: each path by a number made from the seed and its place in that count, so the same seed
   always drops the same paths and Reshuffle (a new seed) another set of about the same share;
@@ -27,7 +35,8 @@ MASK = 0xFFFFFFFF
 # Not given by the page: the setting the file holds is used.
 FROM_FILE = "from-file"
 MODES = ("random", "nth")
-DEFAULT = {"mode": "random", "percent": 30, "seed": 1, "every": 3, "start": 1}
+UNITS = ("strokes", "pieces")
+DEFAULT = {"mode": "random", "percent": 30, "seed": 1, "every": 3, "start": 1, "unit": "strokes", "piece": 20}
 
 # Never counted, nor anything inside them.
 SKIPPED = {"defs", "metadata", "title", "desc", "style", "script", "symbol", "clipPath", "mask",
@@ -54,6 +63,8 @@ def clean_drop_paths(raw):
         "seed": whole("seed", 0, 2 ** 31 - 1),
         "every": every,
         "start": max(1, min(every, whole("start", 1, 100))),
+        "unit": raw.get("unit") if raw.get("unit") in UNITS else "strokes",
+        "piece": whole("piece", 2, 1000),
     }
 
 
@@ -176,42 +187,120 @@ def unplotted_layer(el):
             and (el.get(INKSCAPE_NS + "label") or "").startswith("%"))
 
 
+POINTS = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def strokes_of(el, name):
+    """A line, polyline or polygon as the strokes a path would be, so it can be cut into pieces."""
+    if name == "path":
+        return subpaths(el.get("d"))
+    if name == "line":
+        try:
+            x1, y1, x2, y2 = (float(el.get(k) or 0) for k in ("x1", "y1", "x2", "y2"))
+        except ValueError:
+            return []
+        return [[("M", [x1, y1]), ("L", [x2, y2])]]
+    nums = [float(v) for v in POINTS.findall(el.get("points") or "")]
+    pts = list(zip(nums[0::2], nums[1::2]))
+    if not pts:
+        return []
+    sub = [("M", list(pts[0]))] + [("L", list(p)) for p in pts[1:]]
+    return [sub + [("Z", [])]] if name == "polygon" else [sub]
+
+
+def end_of(cmd, args, x, y, sx, sy):
+    """Where a segment leaves the pen."""
+    lower, rel = cmd.lower(), cmd != cmd.upper()
+    if lower == "z":
+        return sx, sy
+    if lower == "h":
+        return (x + args[0] if rel else args[0]), y
+    if lower == "v":
+        return x, (y + args[0] if rel else args[0])
+    return (x + args[-2], y + args[-1]) if rel else (args[-2], args[-1])
+
+
+def cut(sub, keep):
+    """
+    What is left of a stroke when only the segments `keep` says are kept: each run of kept segments a
+    stroke of its own, starting with an absolute M where it really starts. A close becomes a line back
+    to where the stroke began, since in a run of its own it would close to the run's start instead.
+    (A smooth curve, S or T, starting a run loses the bend it took from the curve before it.)
+    """
+    out = []
+    x, y = sub[0][1]
+    sx, sy = x, y
+    pen = False
+    for i, (cmd, args) in enumerate(sub[1:]):
+        if keep(i):
+            if not pen:
+                out.append([("M", [x, y])])
+                pen = True
+            out[-1].append(("L", [sx, sy]) if cmd in "Zz" else (cmd, args))
+        else:
+            pen = False
+        x, y = end_of(cmd, args, x, y, sx, sy)
+    return out
+
+
 def drop_paths(root, rule):
     """
     Leave out of this copy of the drawing the paths the rule drops. Returns (dropped, counted): how
-    many strokes went, of how many there are to plot.
+    many strokes - or pieces - went, of how many there are to plot.
     """
+    from lxml import etree
     rule = clean_drop_paths(rule)
     if rule is None:
         return 0, 0
+    pieces, size = rule["unit"] == "pieces", rule["piece"]
     count = gone = 0
     doomed = []
 
-    def walk(el):
+    def one():
+        """The next path in the count: whether it goes."""
         nonlocal count, gone
+        out = dropped(rule, count)
+        count += 1
+        gone += out
+        return out
+
+    def walk(el):
         name = local(el)
         if not name or name in SKIPPED or (name == "g" and unplotted_layer(el)):
             return
-        if name == "path":
-            strokes = subpaths(el.get("d"))
-            kept = []
+        if name == "path" or (pieces and name in ("line", "polyline", "polygon")):
+            strokes = strokes_of(el, name)
+            kept, changed = [], False
             for sub in strokes:
-                if dropped(rule, count):
-                    gone += 1
+                steps = len(sub) - 1
+                if not pieces or steps <= size:
+                    # A stroke counted whole: by stroke, or a stroke no longer than a piece.
+                    if one():
+                        changed = True
+                    else:
+                        kept.append(sub)
+                    continue
+                gone_here = [one() for _ in range(-(-steps // size))]
+                if any(gone_here):
+                    changed = True
+                    kept.extend(cut(sub, lambda i: not gone_here[i // size]))
                 else:
                     kept.append(sub)
-                count += 1
-            if len(kept) < len(strokes):
-                if kept:
+            if changed:
+                if not kept:
+                    doomed.append(el)
+                elif name == "path":
                     el.set("d", write(kept))
                 else:
-                    doomed.append(el)
+                    # A line or polyline cut into pieces is a path now.
+                    for attr in ("x1", "y1", "x2", "y2", "points"):
+                        el.attrib.pop(attr, None)
+                    el.tag = etree.QName(el.tag).namespace and "{%s}path" % etree.QName(el.tag).namespace or "path"
+                    el.set("d", write(kept))
             return
         if name in SHAPES:
-            if dropped(rule, count):
-                gone += 1
+            if one():
                 doomed.append(el)
-            count += 1
             return
         for child in el:
             walk(child)
@@ -220,4 +309,3 @@ def drop_paths(root, rule):
     for el in doomed:
         el.getparent().remove(el)
     return gone, count
-

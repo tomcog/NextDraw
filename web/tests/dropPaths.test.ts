@@ -54,5 +54,28 @@ test("arc flags written together are read one at a time", () => {
 
 test("off is null, and numbers are kept in range", () => {
   assert.equal(cleanDropPaths(null), null);
-  assert.deepEqual(cleanDropPaths({ mode: "nth", every: 1, start: 9, percent: 200 }), { mode: "nth", percent: 99, seed: 1, every: 2, start: 2 });
+  assert.deepEqual(cleanDropPaths({ mode: "nth", every: 1, start: 9, percent: 200 }), { mode: "nth", percent: 99, seed: 1, every: 2, start: 2, unit: "strokes", piece: 20 });
+  assert.deepEqual(cleanDropPaths({ unit: "pieces", piece: 1 })?.piece, 2);
+});
+
+// Counting pieces: each stroke cut into runs of `piece` segments. The numbers are droppaths.py's.
+const LONG = `<svg xmlns="http://www.w3.org/2000/svg"><g><path d="M0 0 L1 0 L2 0 L3 0 L4 0 L5 0 L6 0 Z"/><polyline points="0,0 1,1 2,2 3,3 4,4"/><line x1="0" y1="0" x2="1" y2="1"/><rect width="1" height="1"/></g></svg>`;
+const inPieces = (rule: Partial<DropPaths>) => {
+  const doc = new DOMParser().parseFromString(LONG, "image/svg+xml") as unknown as Document;
+  const root = doc.documentElement;
+  const counts = dropPathsIn(root, cleanDropPaths({ ...rule, unit: "pieces", piece: 2 })!);
+  const left = [...root.getElementsByTagName("g")[0].children].map((el) => `${el.localName} ${el.getAttribute("d") ?? ""}`.trim());
+  return { ...counts, left };
+};
+
+test("pieces: every other run of two segments, from the first", () => {
+  assert.deepEqual(inPieces({ mode: "nth", every: 2, start: 1 }), {
+    dropped: 4, counted: 8, left: ["path M 2 0 L 3 0 L 4 0 M 6 0 L 0 0", "path M 2 2 L 3 3 L 4 4", "rect"],
+  });
+});
+
+test("pieces: every other run, from the second - runs kept side by side stay one stroke", () => {
+  assert.deepEqual(inPieces({ mode: "nth", every: 2, start: 2 }), {
+    dropped: 4, counted: 8, left: ["path M 0 0 L 1 0 L 2 0 M 4 0 L 5 0 L 6 0", "path M 0 0 L 1 1 L 2 2", "line"],
+  });
 });

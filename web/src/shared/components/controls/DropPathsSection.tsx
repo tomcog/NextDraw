@@ -35,6 +35,15 @@ export function DropPathsSection({ on, rule, onChange, counts, disabled }: Props
       />
       {on && (
         <>
+          {/* What a path is. Pieces are for a drawing of a few long strokes - an Image effect that draws
+            each color as one unbroken line - where dropping strokes would drop whole colors. */}
+          <SegmentedControl size="sm" variant="dark" aria-label="What counts as a path">
+            <Segment selected={rule.unit === "strokes"} disabled={disabled} title="Each stroke the pen draws without lifting, whole" onClick={() => set({ unit: "strokes" })}>Strokes</Segment>
+            <Segment selected={rule.unit === "pieces"} disabled={disabled} title="Each stroke cut into short pieces, so a long line is thinned along its length" onClick={() => set({ unit: "pieces" })}>Pieces</Segment>
+          </SegmentedControl>
+          {rule.unit === "pieces" && (
+            <NumberField label="Segments per piece" min={2} max={1000} step={1} value={rule.piece} disabled={disabled} onChange={(piece) => set({ piece: Math.round(piece) })} />
+          )}
           <SegmentedControl size="sm" variant="dark" aria-label="Which paths go">
             <Segment selected={rule.mode === "random"} disabled={disabled} title="A share of the paths, picked at random" onClick={() => set({ mode: "random" })}>Random</Segment>
             <Segment selected={rule.mode === "nth"} disabled={disabled} title="One path in every so many, in the drawing's order" onClick={() => set({ mode: "nth" })}>Every Nth</Segment>
@@ -55,7 +64,7 @@ export function DropPathsSection({ on, rule, onChange, counts, disabled }: Props
           )}
           {counts && counts.counted > 0 && (
             <p className={styles.hint}>
-              {`${counts.dropped.toLocaleString()} of ${counts.counted.toLocaleString()} paths dropped.`}
+              {`${counts.dropped.toLocaleString()} of ${counts.counted.toLocaleString()} ${rule.unit === "pieces" ? "pieces" : "paths"} dropped.`}
             </p>
           )}
         </>

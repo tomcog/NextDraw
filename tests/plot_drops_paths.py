@@ -98,7 +98,7 @@ def main():
     res = client.post("/api/drawing", json={"file": "lines.svg", "plot": {"drop_paths": nth}})
     check("saved", res.status_code, 200)
     check("the file holds the setting", server.read_plot(server.parse_svg(file).getroot()).get("drop_paths"),
-          {"mode": "nth", "percent": 30, "seed": 1, "every": 2, "start": 1})
+          {"mode": "nth", "percent": 30, "seed": 1, "every": 2, "start": 1, "unit": "strokes", "piece": 20})
     check("and every path", strokes(file.read_bytes()), 10)
     check("the editors are told", client.get("/api/status").get_json().get("file_edited") != edited, True)
     res = client.post("/api/artwork", json={}).get_json()
@@ -114,7 +114,7 @@ def main():
     check("one that doesn't say keeps Plot's", carried(block({"tool": "Flair"})).get("drop_paths", {}).get("every"), 2)
     check("one that says off turns it off", "drop_paths" in carried(block({"tool": "Flair", "drop_paths": None})), False)
     check("one with its own: theirs", carried(block({"drop_paths": {"mode": "random", "percent": 20, "seed": 5}}))["drop_paths"],
-          {"mode": "random", "percent": 20, "seed": 5, "every": 3, "start": 1})
+          {"mode": "random", "percent": 20, "seed": 5, "every": 3, "start": 1, "unit": "strokes", "piece": 20})
 
     print(f"\n{'all good' if not failures else f'{len(failures)} failed'}")
     sys.exit(1 if failures else 0)
