@@ -55,7 +55,7 @@ from svgtree import (LENGTH, page_frame, NON_DRAWING_TAGS, LEGACY_PLOT_TAG, PLOT
 from droppaths import FROM_FILE, clean_drop_paths, drop_request
 
 # The marks, blocks and signature Plot adds to a print live in plotextras.py.
-from plotextras import (BLOCK_ID, HEX_COLOR, PATH_DATA, REGISTRATION_NAME, REGISTRATION_PAUSE_MS, SIGNATURE_LABEL, SIGNATURE_LABEL_END, SIGNATURE_LAYER_ID, TRIM_LABEL, TRIM_LABEL_END, TRIM_LAYER_ID, TRIM_LINE_MM, add_plot_extras, anchor_at, clean_anchor, clean_blocks, clean_ink, clean_path, clean_signature, clean_size, clean_trim, drop_stamped, ink_parts, registration_first, registration_ids, trim_shape_ids, with_delay)
+from plotextras import (turned_pad, BLOCK_ID, HEX_COLOR, PATH_DATA, REGISTRATION_NAME, REGISTRATION_PAUSE_MS, SIGNATURE_LABEL, SIGNATURE_LABEL_END, SIGNATURE_LAYER_ID, TRIM_LABEL, TRIM_LABEL_END, TRIM_LAYER_ID, TRIM_LINE_MM, add_plot_extras, anchor_at, clean_anchor, clean_blocks, clean_ink, clean_path, clean_signature, clean_size, clean_trim, drop_stamped, ink_parts, registration_first, registration_ids, trim_shape_ids, with_delay)
 
 # Reading what other programs made - VectorCraft, Photoshop, ICC profiles, combining files - is in
 # importers.py.
@@ -340,13 +340,15 @@ def plot_extras(body, settings=None):
     return extras
 
 
-def plot_root(extras=None):
+def plot_root(extras=None, rotation=0):
     """The current drawing as Plot plots and lists it: sized, and with everything Plot adds in place
-    of any the file carries. Returns the root, a note about its size, and how far the page grew."""
+    of any the file carries. Returns the root, a note about its size, and how far the page grew before
+    the artboard's corner - on the page as it is plotted, turned by `rotation` (turned_pad)."""
     from lxml import etree
     root = etree.parse(str(places.CURRENT_SVG), etree.XMLParser(huge_tree=True)).getroot()
     note = normalize_size(root)
-    return root, note, add_plot_extras(root, extras)
+    pad = add_plot_extras(root, extras)
+    return root, note, turned_pad(pad, rotation, extras)
 
 
 
@@ -2252,7 +2254,7 @@ def estimate():
             settings = clean_settings(body)
             extras = plot_extras(body, settings)
             result = dry_run(settings, render=True, scale=clean_scale(body), layers=clean_layers(body), rotation=clean_rotation(body), hatch=clean_hatch(body), skip_tiny=clean_skip_tiny(body), extras=extras, drop=drop_request(body))
-            root, _, pad_mm = plot_root(extras)
+            root, _, pad_mm = plot_root(extras, clean_rotation(body))
             result["layers"] = read_layers(root)
             result["page_pad_mm"] = list(pad_mm)
             return jsonify(result)
@@ -2272,7 +2274,7 @@ def artwork():
         tally = {}
         svg = svg_input(clean_scale(body), None, clean_rotation(body), clean_hatch(body), extras=extras,
                         drop=drop_request(body), tally=tally)
-        root, size_note, pad_mm = plot_root(extras)
+        root, size_note, pad_mm = plot_root(extras, clean_rotation(body))
         trimmed = bool((read_plot(root) or {}).get("original_page"))
         return jsonify(svg=svg, layers=read_layers(root), warnings=[size_note] if size_note else [],
                        trimmed=trimmed, page_pad_mm=list(pad_mm),

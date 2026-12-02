@@ -391,4 +391,25 @@ def add_plot_extras(root, extras):
         if m and was > 0:
             root.set(attr, f"{float(m.group(1)) * now / was:g}{m.group(2)}")
     extras["block_ids"] = made_ids
-    return (pad_x / per_in_x * 25.4 * factor, pad_y / per_in_y * 25.4 * factor)
+    # The grown page and the artboard in it, in mm on paper: what turned_pad needs to say where the
+    # artboard's corner lands once the page is turned.
+    to_mm_x, to_mm_y = 25.4 * factor / per_in_x, 25.4 * factor / per_in_y
+    extras["page_mm"] = ((x1 - x0) * to_mm_x, (y1 - y0) * to_mm_y)
+    extras["board_mm"] = (vw * to_mm_x, vh * to_mm_y)
+    return (pad_x * to_mm_x, pad_y * to_mm_y)
+
+
+def turned_pad(pad, rotation, extras):
+    """
+    How far the page starts before the artboard's corner once the page is turned clockwise by
+    `rotation` (rotate_document), from the pad add_plot_extras gave for it unturned. The marks are
+    made on the unturned page, so the room they took on its left or top can be on any side after the
+    turn: a quarter turn takes the top round to the right and the bottom round to the left. Plot places
+    the turned page by this, so it has to be the turned one - or the artboard moves on the bed when
+    the blocks do (Tom, 2026-12-01).
+    """
+    rotation = (rotation or 0) % 360
+    if not rotation or not (extras or {}).get("page_mm"):
+        return pad
+    (px, py), (pw, ph), (aw, ah) = pad, extras["page_mm"], extras["board_mm"]
+    return {90: (ph - py - ah, px), 180: (pw - px - aw, ph - py - ah), 270: (py, pw - px - aw)}.get(rotation, pad)
