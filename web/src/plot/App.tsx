@@ -58,6 +58,8 @@ import { PlotOptionsSection } from "./components/controls/PlotOptionsSection";
 import { PlotterSection } from "./components/controls/PlotterSection";
 import { ActionBar } from "./components/controls/ActionBar";
 import { QueueSection } from "./components/controls/QueueSection";
+import { DropPathsSection } from "../shared/components/controls/DropPathsSection";
+import { DROP_DEFAULT, cleanDropPaths, type DropPaths } from "../shared/lib/drawing/dropPaths";
 
 // The words on a calibration sheet, in the font every sheet so far has been made in.
 const SHEET_FONT = "EMSOsmotron";
@@ -146,6 +148,12 @@ export default function App() {
   // Skip tiny paths: leave out of the plot every path whose longest side is under this (mm on paper),
   // marks so small the pen would only dab a dot. Chosen per drawing and saved in it; null when off.
   const [skipTiny, setSkipTiny] = useState<number | null>(null);
+  // Drop paths (dropPaths.ts): some of the paths left out of the plot, the drawing keeping them all.
+  // Saved into the drawing like the rest of Plot's choices, and set in Studio too. Off, the numbers
+  // are kept for turning it on again. The counts are the preview's.
+  const [drop, setDrop] = useState<{ on: boolean; rule: DropPaths }>({ on: false, rule: DROP_DEFAULT });
+  const dropSent: DropPaths | null = drop.on ? drop.rule : null;
+  const [dropCounts, setDropCounts] = useState<{ dropped: number; counted: number } | null>(null);
   // The one layer chosen to print (the green printer in the Layers card). None until the operator picks one.
   const [printLayer, setPrintLayer] = useState<string | null>(null);
   /**
@@ -481,6 +489,8 @@ export default function App() {
   const [marksCard, setMarksCard] = useState(() =>
     load<boolean>("plot-marks-card") ?? (load<boolean>("plot-trim-card") || load<boolean>("plot-signature-card") || false));
   useEffect(() => save("plot-marks-card", marksCard), [marksCard]);
+  const [dropCard, setDropCard] = useState(() => load<boolean>("plot-drop-card") ?? false);
+  useEffect(() => save("plot-drop-card", dropCard), [dropCard]);
   // What is set less often - where the drawing sits, how it's plotted, the pen and carriage by hand -
   // a card each, from a toolbar of their own at the foot of the others. Put away until wanted.
   const [optionsCard, setOptionsCard] = useState(() => load<boolean>(STORAGE.optionsCard) ?? false);
@@ -497,7 +507,7 @@ export default function App() {
   useEffect(() => save(STORAGE.zoom, zoomChoice), [zoomChoice]);
 
   // Refs let the polling loop see current values without restarting.
-  const refs = useRef({ fileName, status, lastAction, settings, scale, presets, plotLayerIds, rotation, hatchSpacing, plotExtras: {} as Record<string, unknown>, readRequested: false, plotSettings: settings, skipTiny: null as number | null, activePreset, opened: undefined as string | null | undefined, edited: undefined as string | null | undefined,
+  const refs = useRef({ fileName, status, lastAction, settings, scale, presets, plotLayerIds, rotation, hatchSpacing, plotExtras: {} as Record<string, unknown>, readRequested: false, plotSettings: settings, skipTiny: null as number | null, dropPaths: null as DropPaths | null, activePreset, opened: undefined as string | null | undefined, edited: undefined as string | null | undefined,
     // Following the other open pages: the last shared-settings version and drawing save this page has
     // taken up, and whether it has changes of its own not yet sent.
     settingsVersion: undefined as string | null | undefined, settingsUnsent: false,
@@ -511,6 +521,7 @@ export default function App() {
   refs.current.plotExtras = plotExtras;
 
   refs.current.skipTiny = skipTiny;
+  refs.current.dropPaths = dropSent;
   refs.current.plotLayerIds = plotLayerIds;
   refs.current.presets = presets;
   refs.current.activePreset = activePreset;
@@ -666,10 +677,10 @@ export default function App() {
    * file had them, and restoring sends back only the layers that actually differ.
    */
   const snapshot = useMemo(() => ({
-    placement, rotation, inkColors, plotOrder, hiddenLayers, layerLinks, hatchSpacing, skipTiny,
+    placement, rotation, inkColors, plotOrder, hiddenLayers, layerLinks, hatchSpacing, skipTiny, drop,
     trimMarks, blocks, signature,
     inks: drawingLayers?.map((l) => ({ id: l.id, name: l.name, color: l.color })) ?? null,
-  }), [placement, rotation, inkColors, plotOrder, hiddenLayers, layerLinks, hatchSpacing, skipTiny,
+  }), [placement, rotation, inkColors, plotOrder, hiddenLayers, layerLinks, hatchSpacing, skipTiny, drop,
     trimMarks, blocks, signature, drawingLayers]);
   type Snapshot = typeof snapshot;
   // Read inside restore, which is made once: the drawing's layers as they stand, and the call that
@@ -689,6 +700,7 @@ export default function App() {
     setLayerLinks(was.layerLinks);
     setHatchSpacing(was.hatchSpacing);
     setSkipTiny(was.skipTiny);
+    setDrop(was.drop);
     setTrimMarks(was.trimMarks);
     setBlocks(was.blocks);
     setSignature(was.signature);
@@ -746,6 +758,7 @@ export default function App() {
     setLayerLinks(plot?.layer_links ?? []);
     setHatchSpacing(plot?.hatch_spacing ?? {});
     setSkipTiny(plot?.skip_tiny ?? null);
+    takeDropOf(plot);
     // Trim marks are the same on every print now, so a drawing saved with other numbers takes these.
     setTrimMarks(plot?.trim ? { ...plot.trim, ...DEFAULT_TRIM } : null);
     // Read against the margins, whatever the drawing stored: that is the one reference now.
@@ -765,6 +778,11 @@ export default function App() {
     setChoicesTick((t) => t + 1);
     return nextScale;
   }, []);
+  // Drop paths as the drawing holds it: on with its numbers, or off keeping the numbers here.
+  function takeDropOf(plot: Plot | null) {
+    const saved = cleanDropPaths(plot?.drop_paths);
+    setDrop((was) => (saved ? { on: true, rule: saved } : { ...was, on: false }));
+  }
   // The drawing's paper - size, the way it lies, color - as Studio or Image just changed it. Where it
   // sits on the bed stays as it is here.
   const takePaper = useCallback((plot: Plot) => {
@@ -806,6 +824,7 @@ export default function App() {
     ...(layerLinks.length ? { layer_links: layerLinks } : {}),
     ...(Object.keys(hatchSpacing).length ? { hatch_spacing: hatchSpacing } : {}),
     ...(skipTiny ? { skip_tiny: skipTiny } : {}),
+    ...(dropSent ? { drop_paths: dropSent } : {}),
     ...(trimMarks ? { trim: trimMarks } : {}),
     ...(blocks ? { blocks } : {}),
     ...(signature ? { signature } : {}),
@@ -1019,6 +1038,8 @@ export default function App() {
           const drawing = await api<{ plot: Plot | null }>("/api/drawing").catch(() => null);
           if (cancelled) return;
           if (drawing?.plot) takePaper(drawing.plot);
+          // And Drop paths, set in Studio too - unless a change of this page's own is still on its way.
+          if (drawing && !refs.current.unsaved) takeDropOf(drawing.plot);
         }
         refs.current.edited = next.file_edited ?? null;
         // Changed on disk since it was opened - saved from Studio, or synced from another Mac.
@@ -1144,15 +1165,17 @@ export default function App() {
     const sentRotation = refs.current.rotation;
     const sentHatch = refs.current.hatchSpacing;
     const sentExtras = refs.current.plotExtras;
+    const sentDrop = refs.current.dropPaths;
 
-    const key = [fileName, drawingVersion, sentScale, sentRotation, JSON.stringify(sentHatch), JSON.stringify(sentExtras)].join("|");
+    const key = [fileName, drawingVersion, sentScale, sentRotation, JSON.stringify(sentHatch), JSON.stringify(sentExtras), JSON.stringify(sentDrop)].join("|");
     if (key !== artworkKey.current) {
       artworkKey.current = key;
       setSimPreview(null); // its pen paths are for the old size or turn
-      postJSON<{ svg: string; layers: Layer[]; warnings: string[]; page_pad_mm?: [number, number] }>("/api/artwork", { ...refs.current.plotSettings, scale: sentScale, rotation: sentRotation, hatch_spacing: sentHatch, ...sentExtras })
+      postJSON<{ svg: string; layers: Layer[]; warnings: string[]; page_pad_mm?: [number, number]; dropped_paths?: number; counted_paths?: number }>("/api/artwork", { ...refs.current.plotSettings, scale: sentScale, rotation: sentRotation, hatch_spacing: sentHatch, drop_paths: sentDrop, ...sentExtras })
         .then((art) => {
           if (key !== artworkKey.current) return; // a newer size or turn was asked for
           setArtPreview(parsePreview(art.svg));
+          setDropCounts(sentDrop ? { dropped: art.dropped_paths ?? 0, counted: art.counted_paths ?? 0 } : null);
           setDrawingLayers(art.layers);
           setPadMm(padOf(art.page_pad_mm));
           setArtWarnings(art.warnings);
@@ -1171,7 +1194,7 @@ export default function App() {
       try {
         const result = await postJSON<Estimate>("/api/estimate", {
           ...refs.current.plotSettings, scale: sentScale, layers: refs.current.plotLayerIds, rotation: sentRotation, hatch_spacing: sentHatch,
-          skip_tiny: refs.current.skipTiny, ...sentExtras,
+          skip_tiny: refs.current.skipTiny, drop_paths: sentDrop, ...sentExtras,
         });
         if (seq !== estimateSeq.current || result.superseded) return; // a newer estimate is on its way
         estimatedSeq.current = seq;
@@ -1190,7 +1213,7 @@ export default function App() {
     }, 450);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileName, drawingVersion, simulate ? estimateKey : "", scale, simulate ? plotLayerIds?.join("|") : "", rotation, simulate, JSON.stringify(hatchSpacing), skipTiny, JSON.stringify(plotExtras)]);
+  }, [fileName, drawingVersion, simulate ? estimateKey : "", scale, simulate ? plotLayerIds?.join("|") : "", rotation, simulate, JSON.stringify(hatchSpacing), skipTiny, JSON.stringify(dropSent), JSON.stringify(plotExtras)]);
 
   /* ---------- Actions ---------- */
 
@@ -1399,7 +1422,7 @@ export default function App() {
     setLastAction("plot");
     setLocalMessage(null);
     try {
-      await postJSON("/api/plot", { ...settingsFor(plotLayerId), tool: active?.name, start_x: placement.x - padMm.x, start_y: placement.y - padMm.y, tip_offset_x: tipOffsetFor(plotLayerId), tip_offset_y: tipOffsetYFor(plotLayerId), scale, layers: plotLayerIds, rotation, hatch_spacing: hatchSpacing, skip_tiny: skipTiny, ...plotExtras });
+      await postJSON("/api/plot", { ...settingsFor(plotLayerId), tool: active?.name, start_x: placement.x - padMm.x, start_y: placement.y - padMm.y, tip_offset_x: tipOffsetFor(plotLayerId), tip_offset_y: tipOffsetYFor(plotLayerId), scale, layers: plotLayerIds, rotation, hatch_spacing: hatchSpacing, skip_tiny: skipTiny, drop_paths: dropSent, ...plotExtras });
       setStatus((s) => (s ? { ...s, state: "preparing", message: "", started: false } : s));
     } catch (err) {
       setLocalMessage({ text: (err as Error).message, tone: "error" });
@@ -1996,6 +2019,7 @@ export default function App() {
               { key: "pen", on: penCard, toggle: () => setPenCard((on) => !on) },
               { key: "layout", on: artboardCard, toggle: () => setArtboardCard((on) => !on), disabled: !sizes, why: "open a drawing first" },
               { key: "queue", on: queueCard, toggle: () => setQueueCard((on) => !on) },
+              { key: "drop", on: dropCard, toggle: () => setDropCard((on) => !on), disabled: !fileName, why: "open a drawing first" },
               { key: "marks", on: marksCard, toggle: () => setMarksCard((on) => !on) },
             ]}
           />
@@ -2279,6 +2303,14 @@ export default function App() {
                 onRemoveDone={() => changeQueue(queue.filter((i) => !i.done))}
                 onMove={moveInQueue}
               />
+            </div>
+          </Card>
+          )}
+          {/* Drop paths: the same card as Studio's, the setting saved into the drawing. */}
+          {fileName && dropCard && (
+          <Card variant="flat" className={styles.controls}>
+            <div className={`${styles.cardBody} ${controls.cardSections}`}>
+              <DropPathsSection on={drop.on} rule={drop.rule} onChange={(on, rule) => setDrop({ on, rule })} counts={dropCounts} disabled={busy} />
             </div>
           </Card>
           )}

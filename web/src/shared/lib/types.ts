@@ -1,3 +1,4 @@
+import type { DropPaths } from "./drawing/dropPaths";
 export type Units = "mm" | "in";
 
 export interface Settings {
@@ -171,6 +172,7 @@ export interface Plot {
   layer_links?: string[][]; // groups of layer ids in the same pen, plotted together in one pass
   hatch_spacing?: Record<string, number>; // layer ids to the hatch spacing (mm) Plot fills them at, when not Studio's
   skip_tiny?: number; // paths whose longest side is under this (mm on paper) are left out of the plot; absent when off
+  drop_paths?: DropPaths; // Drop paths (dropPaths.ts): some paths left out of the plot, the drawing keeping them; absent when off
   paper?: Partial<Pick<Settings, "paper_size" | "paper_w" | "paper_h" | "paper_x" | "paper_y" | "paper_color">>;
   trim?: TrimMarks; // the trim marks this print is plotted with; absent when there are none
   signature?: SignatureMarks; // where this print's signature goes; absent when it gets none

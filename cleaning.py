@@ -8,6 +8,7 @@ the drawing are asked to do. Keeping it in one file is what makes that promise c
 from nextdraw import NextDraw
 from plotextras import HEX_COLOR, clean_blocks, clean_signature, clean_trim
 from svgpaths import mm
+from droppaths import clean_drop_paths
 
 # Settings the GUI may change, with (min, max) limits from the NextDraw docs.
 NUMERIC_SETTINGS = {
@@ -142,6 +143,10 @@ def clean_plot(raw):
     skip_tiny = clean_skip_tiny(raw)
     if skip_tiny is not None:
         out["skip_tiny"] = skip_tiny
+    # Drop paths: some of the paths left out of the plot, the drawing keeping them all (droppaths.py).
+    drop = clean_drop_paths(raw.get("drop_paths"))
+    if drop is not None:
+        out["drop_paths"] = drop
     # The order to plot the layers in, bottom first, by layer id. Which ink goes down before which is
     # a decision about the plot - lighter first, so the darks overprint them - not a change to the
     # drawing, so the file's own layer order is left alone and this says what to do with it instead.

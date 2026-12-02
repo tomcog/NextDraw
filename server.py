@@ -51,6 +51,9 @@ from svgpaths import (PATH_ARITY, PATH_TOKENS, arc_points, closed_outlines, conc
 # The drawing's SVG - the tree, its layers and its size - lives in svgtree.py.
 from svgtree import (LENGTH, page_frame, NON_DRAWING_TAGS, LEGACY_PLOT_TAG, PLOT_NS, PLOT_TAG, AUTO_LAYER_ID, DESIGN_TAG, DISPLAY_RULE, ILLUSTRATOR_CLASS_RULE, ILLUSTRATOR_ID_ESCAPE, ILLUSTRATOR_ID_TAIL, ILLUSTRATOR_POINTS_PER_INCH, INKSCAPE_NS, PX_PER_UNIT, SHAPE_TAGS, STUDIO_FILL_PREFIX, STYLE_DECL, SVG_NS, class_strokes, ensure_layer_ids, fill_spacing_of, has_art, hoist_styles, is_illustrator_svg, layer_groups, layer_hidden, layer_name, normalize_size, page_mm_and_units, parse_svg, read_layers, set_layer_hidden, split_layers_by_color, stroke_of, studio_fills, svg_bytes)
 
+# Drop paths - some paths left out of the plot, the drawing keeping them - is in droppaths.py.
+from droppaths import FROM_FILE, clean_drop_paths, drop_request
+
 # The marks, blocks and signature Plot adds to a print live in plotextras.py.
 from plotextras import (BLOCK_ID, HEX_COLOR, PATH_DATA, REGISTRATION_NAME, REGISTRATION_PAUSE_MS, SIGNATURE_LABEL, SIGNATURE_LABEL_END, SIGNATURE_LAYER_ID, TRIM_LABEL, TRIM_LABEL_END, TRIM_LAYER_ID, TRIM_LINE_MM, add_plot_extras, anchor_at, clean_anchor, clean_blocks, clean_ink, clean_path, clean_signature, clean_size, clean_trim, drop_stamped, ink_parts, registration_first, registration_ids, trim_shape_ids, with_delay)
 
@@ -390,6 +393,10 @@ def clean_placement(raw):
     """Where the drawing starts, in mm from home, its scale, and whether to go home afterward."""
     placement = {"x": 0.0, "y": 0.0, "scale": clean_scale(raw), "return_home": bool(raw.get("return_home", True)),
                  "skip_tiny": clean_skip_tiny(raw)}
+    # Drop paths: the page's setting, when it sends one; left out, the drawing's own is used.
+    drop = drop_request(raw)
+    if drop != FROM_FILE:
+        placement["drop_paths"] = drop
     # Angle compensation: a tilted tool's tip lands this far toward home from the carriage along the
     # width, so the carriage starts that much further out. x/y stay where the tip draws.
     try:
@@ -1396,11 +1403,12 @@ def save_drawing():
     try:
         tree = parse_svg(places.CURRENT_SVG)
         root = tree.getroot()
-        paper_before = None
+        paper_before = drop_before = None
         if isinstance(body.get("plot"), dict):
             plot = clean_plot(body["plot"])
             before = read_plot(root) or {}
             paper_before = paper_choice(before)
+            drop_before = before.get("drop_paths")
             kept = before.get("original_page")
             if kept:
                 plot["original_page"] = kept  # set by Trim to drawing, not by the page's choices
@@ -1412,8 +1420,9 @@ def save_drawing():
         return problem
     state.drawing_saved = f"{time.time_ns():x}"
     # A new paper is a change to the drawing in Studio and Image too, which show it as their page: a
-    # new edit, so they pick it up.
-    if paper_before is not None and paper_choice(read_plot(tree.getroot()) or {}) != paper_before:
+    # new edit, so they pick it up. So is Drop paths changed here, which Studio shows on its canvas.
+    after = read_plot(tree.getroot()) or {}
+    if paper_before is not None and (paper_choice(after) != paper_before or after.get("drop_paths") != drop_before):
         write_current_state({k: v for k, v in current_state().items() if k != "edited"})
     return jsonify(saved_to=display_path(disk_path.parent) if disk_path else None, saved=state.drawing_saved)
 
@@ -1814,6 +1823,15 @@ def carry_plot_block(svg, source):
         tool = theirs.get("tool")
         if isinstance(tool, str) and tool.strip():
             kept["tool"] = tool
+        # Drop paths is set in Studio as well as in Plot, and Studio always says (null for off): what it
+        # sends is the latest, since a change made in Plot reaches it before it sends again. An editor
+        # that doesn't know the setting (Image) leaves Plot's be.
+        if "drop_paths" in theirs:
+            drop = clean_drop_paths(theirs["drop_paths"])
+            if drop is None:
+                kept.pop("drop_paths", None)
+            else:
+                kept["drop_paths"] = drop
         paper = theirs.get("paper")
         if isinstance(paper, dict) and not kept.get("original_page"):
             chosen = {k: paper[k] for k in ("paper_size", "paper_w", "paper_h", "paper_color") if k in paper}
@@ -2221,7 +2239,7 @@ def estimate():
             body = request.json or {}
             settings = clean_settings(body)
             extras = plot_extras(body, settings)
-            result = dry_run(settings, render=True, scale=clean_scale(body), layers=clean_layers(body), rotation=clean_rotation(body), hatch=clean_hatch(body), skip_tiny=clean_skip_tiny(body), extras=extras)
+            result = dry_run(settings, render=True, scale=clean_scale(body), layers=clean_layers(body), rotation=clean_rotation(body), hatch=clean_hatch(body), skip_tiny=clean_skip_tiny(body), extras=extras, drop=drop_request(body))
             root, _, pad_mm = plot_root(extras)
             result["layers"] = read_layers(root)
             result["page_pad_mm"] = list(pad_mm)
@@ -2239,11 +2257,14 @@ def artwork():
     try:
         body = request.json or {}
         extras = plot_extras(body)
-        svg = svg_input(clean_scale(body), None, clean_rotation(body), clean_hatch(body), extras=extras)
+        tally = {}
+        svg = svg_input(clean_scale(body), None, clean_rotation(body), clean_hatch(body), extras=extras,
+                        drop=drop_request(body), tally=tally)
         root, size_note, pad_mm = plot_root(extras)
         trimmed = bool((read_plot(root) or {}).get("original_page"))
         return jsonify(svg=svg, layers=read_layers(root), warnings=[size_note] if size_note else [],
-                       trimmed=trimmed, page_pad_mm=list(pad_mm))
+                       trimmed=trimmed, page_pad_mm=list(pad_mm),
+                       dropped_paths=tally.get("dropped", 0), counted_paths=tally.get("counted", 0))
     except Exception as exc:
         return jsonify(error=f"Couldn't read that SVG: {exc}"), 400
 

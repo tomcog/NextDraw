@@ -1,5 +1,5 @@
 import { Segment, SegmentedControl, Toolbar } from "@tomcoggia/ui";
-import { Frame, Grid3x3, Image, Layers2, ListOrdered, LocateFixed, Move, Palette, Pen, Save, ScanSquare, Shapes, Signature, Slice, SlidersHorizontal, StickyNote, Wrench } from "lucide-react";
+import { Dices, Frame, Grid3x3, Image, Layers2, ListOrdered, LocateFixed, Move, Palette, Pen, Save, ScanSquare, Shapes, Signature, Slice, SlidersHorizontal, StickyNote, Wrench } from "lucide-react";
 import bar from "./PreviewToolbar.module.css";
 import { ToolbarIcons } from "./ToolbarIcons";
 
@@ -33,6 +33,8 @@ const PANELS = {
   trim: { label: "Trim marks", icon: <Slice />, what: "the trim marks, where the print is cut, round the artboard" },
   blocks: { label: "Color blocks", icon: <Palette />, what: "a block of each ink the print lays down, in the order they go down" },
   signature: { label: "Signature", icon: <Signature />, what: "the initials and the year the print is made" },
+  // Studio's and Plot's alike: one setting in the drawing, set in either (Tom, 2026-12-01).
+  drop: { label: "Drop paths", icon: <Dices />, what: "the Drop paths card: some of the paths left out of the plot, the drawing keeping them all" },
 };
 
 export type Panel = keyof typeof PANELS;

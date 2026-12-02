@@ -15,6 +15,7 @@ from nextdrawcore.nextdraw_options import models
 from pathlib import Path
 import places
 from places import (ICLOUD_DRIVE, IMPORT_SUFFIXES, LOCAL_QUEUE_FILE, PLOT_HISTORY, QUEUE_FILE)
+from droppaths import FROM_FILE, drop_paths
 from plotextras import add_plot_extras, registration_first
 from plotink import ebb_serial
 from state import state
@@ -459,16 +460,25 @@ def regenerate_hatches(root, spacing_by_layer, scale):
                     el = etree.SubElement(g, SVG_NS + "polyline")
                     el.set("points", " ".join(f"{num(x)},{num(y)}" for x, y in run))
 
-def svg_input(scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), extras=None):
+def svg_input(scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), extras=None, drop=FROM_FILE, tally=None):
     """
     The loaded SVG for the NextDraw software: sized (see normalize_size) and scaled if needed. The
     software plots a document at its width/height, so scaling multiplies those while a viewBox keeps
     the artwork filling the page. Returns an SVG string (plot_setup accepts a path or a string).
+
+    Drop paths (droppaths.py) leaves some paths out of this copy: `drop` is the page's setting, or
+    FROM_FILE for the one the drawing holds. Before the layers are chosen and before Plot's marks are
+    added, so every layer of a print is counted alike and the marks are never dropped. How many went,
+    of how many, goes into tally ("dropped", "counted").
     """
     from lxml import etree
     root = etree.parse(str(places.CURRENT_SVG), etree.XMLParser(huge_tree=True)).getroot()
     normalize_size(root)
     regenerate_hatches(root, hatch or {}, scale)
+    rule = (read_plot(root) or {}).get("drop_paths") if drop == FROM_FILE else drop
+    gone, counted = drop_paths(root, rule)
+    if tally is not None:
+        tally["dropped"], tally["counted"] = gone, counted
     # What Plot adds, before the layers are chosen: the blocks and the signature are layers like any
     # other, and the page grows for them whichever layer is being plotted - so every pass of a print
     # lands in the same place.
@@ -565,12 +575,12 @@ def skip_tiny_paths(nd, mm, tally):
 
     nd.randomize_optimize = without_tiny
 
-def dry_run(settings, render, scale=100.0, source=None, mode="plot", layers=None, rotation=0, hatch=None, skip_tiny=None, extras=None):
+def dry_run(settings, render, scale=100.0, source=None, mode="plot", layers=None, rotation=0, hatch=None, skip_tiny=None, extras=None, drop=FROM_FILE):
     """Simulate the plot without the machine. Returns stats and (optionally) the path preview SVG."""
     log = []
     tally = {}
     if source is None:
-        source = prepared_svg(settings, scale, layers, rotation, hatch, skip_tiny=skip_tiny, tally=tally, extras=extras)
+        source = prepared_svg(settings, scale, layers, rotation, hatch, skip_tiny=skip_tiny, tally=tally, extras=extras, drop=drop)
     nd = make_nextdraw(log)
     if skip_tiny and mode == "plot":
         skip_tiny_paths(nd, skip_tiny, tally)
@@ -594,6 +604,8 @@ def dry_run(settings, render, scale=100.0, source=None, mode="plot", layers=None
         "warnings": ([size_note] if size_note else []) + log,
         "preview_svg": output if render else None,
         "skipped_tiny": tally.get("skipped", 0),
+        "dropped_paths": tally.get("dropped", 0),
+        "counted_paths": tally.get("counted", 0),
     }
 
 # A soft tip - a brush - splays when it is pushed instead of pulled, so a tool set up that way travels
@@ -659,10 +671,11 @@ def limit_drag(svg_text, settings, skip_tiny=None, tally=None):
         parent.remove(path)
     return etree.tostring(root, encoding="unicode")
 
-def prepared_svg(settings, scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), skip_tiny=None, tally=None, extras=None):
-    """The loaded drawing ready to plot: placed and scaled, and drag-limited for a one-way tool. A
-    one-way tool's tiny paths are left out here; anything else's as it plots (see skip_tiny_paths)."""
-    svg = svg_input(scale, layers, rotation, hatch, shift_mm, extras)
+def prepared_svg(settings, scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), skip_tiny=None, tally=None, extras=None, drop=FROM_FILE):
+    """The loaded drawing ready to plot: placed and scaled, its dropped paths left out, and drag-limited
+    for a one-way tool. A one-way tool's tiny paths are left out here; anything else's as it plots
+    (see skip_tiny_paths)."""
+    svg = svg_input(scale, layers, rotation, hatch, shift_mm, extras, drop, tally)
     return limit_drag(svg, settings, skip_tiny, tally) if settings.get("drag_only") else svg
 
 def plot_layers(placement):
@@ -913,7 +926,7 @@ def run_plot(settings, placement, resume=None):
             clear_resume()  # a new plot replaces any stopped one
             source = prepared_svg(settings, placement["scale"], plot_layers(placement), placement.get("rotation", 0),
                                   placement.get("hatch"), lines_shifted_mm(placement), placement.get("skip_tiny"),
-                                  extras=placement.get("extras"))
+                                  extras=placement.get("extras"), drop=placement.get("drop_paths", FROM_FILE))
             mode = "plot"
 
         # A new plot's simulation also draws its paths; a resumed plot keeps the ones saved when it began.

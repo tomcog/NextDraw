@@ -106,6 +106,12 @@ interface Props {
   /** The strokes picked with Stroke select or the Lasso, by strokeKey, for Delete to take out. */
   strokePick: string[];
   onStrokePick: (keys: string[]) => void;
+  /**
+   * Drop paths on: what's left of each layer once the dropped paths are left out, by layer id, as the
+   * markup Studio writes - drawn in place of the layer's own marks, so the canvas shows what Plot will
+   * plot. Null when it's off.
+   */
+  dropMarks?: Map<string, string> | null;
 }
 
 // One drag at a time, and what it means depends on where it started: on the artboard it draws a new
@@ -359,7 +365,7 @@ const LayerMarks = memo(function LayerMarks({ shapes, fills, fonts }: { shapes: 
 // The artboard at true proportions, with a one-inch grid. It keeps the page's own proportions and is
 // sized to them (--canvas-aspect), so the drawing gets as large as the space allows - the same way
 // Plot's preview fills its column.
-export function Canvas({ bar, artboard, margins, paperColor, shapes, fills, layers, activeLayer, targetLayers, model, toolbar, fonts, font, snap, penWidthMm, inkOpacity, inkBuilds, inkOpaque = false, inkBuild, view, tool, selected, onSelect, onAdd, onUpdate, onUpdateMany, onEditStart, onPick, strokePick, onStrokePick }: Props) {
+export function Canvas({ bar, artboard, margins, paperColor, shapes, fills, layers, activeLayer, targetLayers, model, toolbar, fonts, font, snap, penWidthMm, inkOpacity, inkBuilds, inkOpaque = false, inkBuild, view, tool, selected, onSelect, onAdd, onUpdate, onUpdateMany, onEditStart, onPick, strokePick, onStrokePick, dropMarks = null }: Props) {
   const bed = useRef<BedCanvasHandle>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const pointer = useRef<number | null>(null);
@@ -814,7 +820,10 @@ export function Canvas({ bar, artboard, margins, paperColor, shapes, fills, laye
               {layers.filter((layer) => !isKnockoutLayer(layer.name)).map((layer) => {
                 const here = still.get(layer.id);
                 const moving = carried?.get(layer.id);
-                const marks = (
+                // Drop paths: the layer as it will plot. Not mid-drag, where what's carried is drawn
+                // as it moves and the rest as it stands.
+                const kept = dropMarks && !carried ? dropMarks.get(layer.id) : undefined;
+                const marks = kept !== undefined ? <g dangerouslySetInnerHTML={{ __html: kept }} /> : (
                   <>
                     {/* Always inside this group, shifted or not, so picking a whole layer up doesn't
                         move its marks to another place in the artboard and draw them all again. */}

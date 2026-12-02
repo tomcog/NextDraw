@@ -60,7 +60,9 @@ import { LayersSection } from "../shared/components/controls/LayersSection";
 import { shapeIcon } from "./components/panels/ToolPicker";
 import { addPointOnLongest, boxAround, boxOf, clampToPage, groupLabel, groupsOf, moveBy, newGroupId, newLayerId, newShapeId, pointsBox, resizeTo, scaleInto, shapeName, turnAround, withWholeGroups, type Layer, type Page, type Shape } from "../shared/lib/drawing/shapes";
 import { areaPicker, silhouetteOf } from "../shared/lib/drawing/silhouette";
-import { buildSvg, svgForMarks } from "../shared/lib/drawing/svg";
+import { buildSvg, layerIds, svgForMarks } from "../shared/lib/drawing/svg";
+import { DROP_DEFAULT, droppedDrawing, type DropPaths } from "../shared/lib/drawing/dropPaths";
+import { DropPathsSection } from "../shared/components/controls/DropPathsSection";
 import { alignOnPage, drawnBox, drawnMiddle, drawnOutside, fitToPage, placeOnPaper, reshapeDrawing, runsOffPage } from "../shared/lib/drawing/whole";
 import { cropDrawing } from "../shared/lib/drawing/crop";
 import { isKnockoutLayer, withKnockout } from "../shared/lib/drawing/knockout";
@@ -313,6 +315,8 @@ export default function App() {
  useEffect(() => remember("studio-artboard-artwork-card", artboardCard), [artboardCard]);
  const [penCard, setPenCard] = useState(() => load<boolean>("studio-pen-card") ?? true);
  useEffect(() => remember("studio-pen-card", penCard), [penCard]);
+ const [dropCard, setDropCard] = useState(() => load<boolean>("studio-drop-card") ?? false);
+ useEffect(() => remember("studio-drop-card", dropCard), [dropCard]);
  // The Simplifier as the tool in hand, its card out. Put down each time the artboard opens, as a tool is.
  const [simplifierCard, setSimplifierCard] = useState(false);
  // Jiggle the same way: a tool in hand with its card out, put down when another is taken up. Its
@@ -337,11 +341,21 @@ export default function App() {
   return match ? match.id : "custom";
  }, [artboard]);
 
+ // Drop paths (dropPaths.ts): some paths left out of the plot, the drawing keeping them all. Kept in
+ // the file, so Plot plots it and can change it too; off, the numbers stay for turning it on again.
+ const [drop, setDrop] = useState<{ on: boolean; rule: DropPaths }>({ on: false, rule: DROP_DEFAULT });
+ const dropFrom = (saved: DropPaths | null) => setDrop((was) => (saved ? { on: true, rule: saved } : { ...was, on: false }));
+
  // The drawing is the current drawing, shared by the three apps: picked up on starting, and again
  // when it's changed or replaced in another app or window (showCurrent, below).
  const { name, setName, saved, dirty, lock, touch, loaded, combined, started, save, snapshot: takeSnapshot, open, openDropped, goTo, openIn } = useDrawingFile({
-  shapes, fills, layers, artboard, paper, sizeId, toolName, paperColor, fonts, margins, setBusy, setMessage, onCurrent: (current) => showCurrent(current),
+  shapes, fills, layers, artboard, paper, sizeId, toolName, paperColor, dropPaths: drop.on ? drop.rule : null, fonts, margins, setBusy, setMessage, onCurrent: (current) => showCurrent(current),
  });
+ // Set here: a change to the drawing, which Plot follows.
+ const pickDrop = (on: boolean, rule: DropPaths) => {
+  setDrop({ on, rule });
+  touch();
+ };
 
  // The drawing tool is written into the file too, so picking one is a change - but only when it's
  // picked here. On startup the stored tool is reconciled against Plot's presets, and that
@@ -722,6 +736,7 @@ export default function App() {
   setArtboard(NEW_ARTBOARD);
   setMargins(marginsAll(NEW_MARGIN_IN));
   setPaperColor(NEW_PAPER_COLOR);
+  dropFrom(null);
   // An empty artboard is not unsaved work.
   started("Untitled", { shapes: noShapes, fills: noFills, layers: onlyLayer, artboard: NEW_ARTBOARD });
  }, [started, clearHistory]);
@@ -762,6 +777,8 @@ export default function App() {
   // The pen stays the one every app is using (useSharedPen): a drawing opened doesn't swap it for
   // the one it was saved with.
   if (drawing.paperColor) setPaperColor(drawing.paperColor);
+  // Drop paths as the file has it - set here or in Plot.
+  dropFrom(drawing.dropPaths);
   // Saving would write only what Studio can draw, so anything else in the file has to be said out
   // loud before it's overwritten rather than discovered missing afterwards.
   setMessage(
@@ -793,6 +810,8 @@ export default function App() {
   setLayers(drawing.layers);
   setActiveLayer(drawing.layers[drawing.layers.length - 1]?.id ?? "");
   setSelected([]);
+  // Layers added keep this drawing's Drop paths; files opened as one start with theirs.
+  if (!res.added) dropFrom(drawing.dropPaths);
   // What most needs saying goes first: files that may not line up, then marks Studio can't redraw.
   const said = res.added ? `Added as layers - ${count} ${count === 1 ? "layer" : "layers"} now` : `Opened as ${count} layers - not saved yet`;
   const misfit = res.mismatched.length
@@ -1309,6 +1328,25 @@ export default function App() {
  };
 
  // What the artboard draws: the drawing, or the Simplifier's or Jiggle's version of it, less the paths hidden by eye.
+ // Drop paths on the canvas: the drawing as Studio writes it, with the dropped paths left out - worked
+ // out from the very file Plot reads (droppedDrawing), so what's shown here is what Plot plots. Each
+ // layer's marks are drawn from it in place of its own. A moment after the last change, so a drag or
+ // a run of edits isn't written out on every frame.
+ const [dropShown, setDropShown] = useState<{ marks: Map<string, string>; dropped: number; counted: number } | null>(null);
+ useEffect(() => {
+  if (!drop.on) {
+   setDropShown(null);
+   return;
+  }
+  const wait = window.setTimeout(() => {
+   const svg = buildSvg(shapes, fills, layers, artboard, { paperSizeId: sizeId, toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}) });
+   const out = droppedDrawing(svg, drop.rule);
+   const ids = layerIds(layers.map((l) => l.name));
+   setDropShown({ marks: new Map(layers.map((l, i) => [l.id, out.layers.get(ids[i]) ?? ""])), dropped: out.dropped, counted: out.counted });
+  }, 120);
+  return () => window.clearTimeout(wait);
+ }, [drop, shapes, fills, layers, artboard, sizeId, toolName, paperColor, fonts, margins, paper]);
+
  const canvasShapes = useMemo(() => {
   const list = simplifierShowing ? simplifierPreview!.shapes : jiggleShowing ? jigglePreview! : shapes;
   return hiddenShapes.size ? list.filter((sh) => !hiddenShapes.has(sh.id)) : list;
@@ -2110,6 +2148,7 @@ export default function App() {
        { key: "file", on: fileCard, toggle: () => setFileCard((on) => !on) },
        { key: "pen", on: penCard, toggle: () => setPenCard((on) => !on) },
        { key: "layout", on: artboardCard, toggle: () => setArtboardCard((on) => !on) },
+       { key: "drop", on: dropCard, toggle: () => setDropCard((on) => !on) },
       ]}
      />
      <ToolPicker
@@ -2139,6 +2178,7 @@ export default function App() {
     </div>
     <section className={styles.stage} aria-label="Drawing page" data-dragging-file={draggingFile || undefined}>
      <Canvas
+      dropMarks={dropShown?.marks ?? null}
       margins={margins}
       artboard={artboard}
       paperColor={paperColor}
@@ -2223,6 +2263,15 @@ export default function App() {
         {artworkSection}
         <GridSection snapping={snapping} onSnapping={setSnapping} step={snapStep} onStep={setSnapStep} />
        </Section>
+      </div>
+     </Card>
+     )}
+
+     {/* Drop paths: the same card as Plot's, the setting kept in the drawing. */}
+     {dropCard && (
+     <Card variant="flat" className={styles.controls}>
+      <div className={`${styles.cardBody} ${controls.cardSections}`}>
+       <DropPathsSection on={drop.on} rule={drop.rule} onChange={pickDrop} counts={dropShown} disabled={busy || !!lock} />
       </div>
      </Card>
      )}

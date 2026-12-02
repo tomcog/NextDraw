@@ -7,6 +7,7 @@ import { hasCurves, parsePath, pathData, type Node } from "./path";
 import { isKnockoutLayer, KNOCKOUT_FILE_LABEL, knockoutCutter, knockoutShapes, type KnockoutCutter } from "./knockout";
 import { boxOf, centerOf, drawnNodes, drawnRuns, groupsOf, pathRuns, pointsBox, turnAttr, turnPoint, type Layer, type Page, type Shape } from "./shapes";
 import { photoData, photoMarksNow, photoOrigin } from "./photo";
+import type { DropPaths } from "./dropPaths";
 
 // The drawing Studio writes out. Two things matter to Plot at the other end:
 //
@@ -248,6 +249,9 @@ function plotBlock(artboard: Page, opts: SaveOptions): string {
       paper_size: opts.paperSizeId || "custom",
       ...(opts.paperColor ? { paper_color: opts.paperColor } : {}),
     },
+    // Drop paths, when the app sets it: null is off, said out loud so turning it off here turns it
+    // off in Plot too. Left out by an app that doesn't set it (Image), which leaves Plot's be.
+    ...(opts.dropPaths !== undefined ? { drop_paths: opts.dropPaths } : {}),
   };
   return `  <metadata id="nextdraw-plot"><nds:plot>${escapeText(JSON.stringify(settings))}</nds:plot></metadata>`;
 }
@@ -358,6 +362,8 @@ export interface SaveOptions {
   toolName: string;
   /** The paper's color, so every app shows the drawing on the same paper. */
   paperColor?: string;
+  /** Drop paths (dropPaths.ts): the setting, null for off, or left out by an app that doesn't set it. */
+  dropPaths?: DropPaths | null;
   /**
    * The artboard's margins, in inches (2026-11-22). Written only when one of them is set, so a
    * drawing with none is written exactly as it was before they existed.

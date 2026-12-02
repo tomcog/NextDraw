@@ -8,6 +8,7 @@ import { newGroupId, newLayerId, newShapeId, pointsBox, type Layer, type Page, t
 import { FILL_GROUP_PREFIX, GROUP_PREFIX, KNOCKED_GROUP_SUFFIX, KNOCKED_LAYER, KNOCKED_PREFIX, PHOTO_GROUP_PREFIX, SOURCE_GROUP_SUFFIX } from "./svg";
 import { KNOCKOUT, KNOCKOUT_FILE_LABEL } from "./knockout";
 import { PLATE_OFF, inkAtOf, inkSetOf, onePlate, photoFromData } from "./photo";
+import { cleanDropPaths, type DropPaths } from "./dropPaths";
 
 // Reading a drawing back in, so work can be picked up again after it's been handed to Plot.
 //
@@ -46,6 +47,8 @@ export interface Opened {
   tool: string | null;
   /** The paper's color from the block Plot reads, or null for a file that doesn't say. */
   paperColor: string | null;
+  /** Drop paths from the block Plot reads (dropPaths.ts), or null when it's off. */
+  dropPaths: DropPaths | null;
 }
 
 const PX_PER_INCH: Record<string, number> = {
@@ -739,9 +742,12 @@ export function parseDrawing(text: string): Opened {
   let tool: string | null = null;
   let paperColor: string | null = null;
   let paperPage: Page | null = null;
+  // Drop paths, set in Studio or in Plot (dropPaths.ts): null when off.
+  let dropPaths: DropPaths | null = null;
   try {
     const plotEl = svg.getElementsByTagName("nds:plot")[0];
     const plot = plotEl?.textContent ? JSON.parse(plotEl.textContent) : null;
+    dropPaths = cleanDropPaths(plot?.drop_paths);
     const named = plot?.tool;
     tool = typeof named === "string" && named.trim() ? named : null;
     const paper = plot?.paper;
@@ -761,5 +767,5 @@ export function parseDrawing(text: string): Opened {
   const margins: Margins = kept && typeof kept === "object"
     ? { top: side(kept.top, was.top), right: side(kept.right, was.right), bottom: side(kept.bottom, was.bottom), left: side(kept.left, was.left) }
     : was;
-  return { page, artboard: page, paper: paperPage, margins, shapes, layers, fills, unsupported, tool, paperColor };
+  return { page, artboard: page, paper: paperPage, margins, shapes, layers, fills, unsupported, tool, paperColor, dropPaths };
 }
