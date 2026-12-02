@@ -1132,10 +1132,58 @@ export function colourGroups(src: string, count: number, brightness: number, con
 
 const flattenCache = new Map<string, Tones>();
 
+/** Every nth pixel, where reading all of them is more than enough to count a colour's share. */
+const pictureStep = (tones: Tones) => Math.max(1, Math.ceil((tones.w * tones.h) / FLATTEN_SAMPLE));
+
 /**
- * The colours a picture would be flattened to, `count` of them, lightest first. Read from the flat
- * insides of the picture where it has them - which is what keeps a poster's five colours exactly -
- * and from all of it where it hasn't, so a photograph still has a palette to be cut down to.
+ * These colours weighed over the whole picture: every nth pixel taken to whichever of them it is
+ * nearest, so each one holds the share of the picture it covers rather than the share of the flat
+ * insides it was found in.
+ *
+ * A lookup for each eighth of each channel, worked out once, the way flattenedTones does it: a
+ * search through the colours in Lab for each of a million pixels is too slow to do while a slider
+ * moves.
+ */
+function overPicture(found: FlatColour[], tones: Tones): FlatColour[] {
+  if (found.length < 2) return found;
+  const table = new Uint8Array(32 * 32 * 32);
+  for (let r = 0; r < 32; r++) {
+    for (let g = 0; g < 32; g++) {
+      for (let b = 0; b < 32; b++) {
+        const at = lab(r * 8 + 4, g * 8 + 4, b * 8 + 4);
+        let best = 0;
+        let nearest = Infinity;
+        found.forEach((k, i) => { const d = dist2(at, k.lab); if (d < nearest) { nearest = d; best = i; } });
+        table[(r << 10) | (g << 5) | b] = best;
+      }
+    }
+  }
+  const out: FlatColour[] = found.map((k) => ({ lab: k.lab, r: 0, g: 0, b: 0, n: 0 }));
+  const step = pictureStep(tones);
+  for (let i = 0; i < tones.w * tones.h; i += step) {
+    const p = i * 4;
+    const k = out[table[bucketAt(tones.rgba[p], tones.rgba[p + 1], tones.rgba[p + 2])]];
+    k.r += tones.rgba[p];
+    k.g += tones.rgba[p + 1];
+    k.b += tones.rgba[p + 2];
+    k.n++;
+  }
+  return out.filter((k) => k.n > 0);
+}
+
+/**
+ * The colours a picture would be flattened to, `count` of them, lightest first.
+ *
+ * Found in the flat insides of the picture where it has them - which is what keeps a poster's five
+ * colours exactly, each the centre of its own smear - and then in all of it, which is where a
+ * textured subject has every bit of its colour: bark, foliage or a face has no flat insides to be
+ * found in at all.
+ *
+ * Weighed over the whole picture, whichever way they were found, so each colour holds the share of
+ * the picture the eye sees it hold. A photograph of a pale tree against a clear sky is flat almost
+ * only in the sky; counted by its flat insides the trunk held a twentieth of one per cent, fell
+ * under FLATTEN_LEAST, and the picture flattened to shades of sky with nothing light left in it
+ * (Tom, 2026-11-29).
  *
  * Nothing here is adjusted for brightness or contrast: flattening changes the picture, and the
  * picture's own brightness and contrast are applied to what comes out of it later. Flattening on the
@@ -1145,26 +1193,23 @@ const flattenCache = new Map<string, Tones>();
 function flattenPalette(tones: Tones, count: number): string[] {
   const inside = flatBuckets(tones);
   const total = (tones.w - 2) * (tones.h - 2);
-  let sums = inside.sums;
-  if (inside.flat < total * FLATTEN_LEAST_FLAT) {
-    // Grain, dithering or a photograph: too little of it lies inside a flat area to read, so every
-    // pixel counts instead (every nth of them, where there are more than enough).
-    sums = new Map();
-    const step = Math.max(1, Math.ceil((tones.w * tones.h) / FLATTEN_SAMPLE));
-    for (let i = 0; i < tones.w * tones.h; i += step) {
-      const p = i * 4;
-      intoBucket(sums, tones.rgba[p], tones.rgba[p + 1], tones.rgba[p + 2]);
-    }
+  // Grain, dithering or a photograph: too little of it lies inside a flat area for those to be read
+  // as the picture's own colours, and only the whole picture is worth gathering.
+  const flat = inside.flat >= total * FLATTEN_LEAST_FLAT ? gatheredColours(inside.sums, (v) => v) : [];
+  const sums = new Map<number, Bucket>();
+  const step = pictureStep(tones);
+  for (let i = 0; i < tones.w * tones.h; i += step) {
+    const p = i * 4;
+    intoBucket(sums, tones.rgba[p], tones.rgba[p + 1], tones.rgba[p + 2]);
   }
+  const found = gatheredColours(sums, (v) => v, flat).sort((a, z) => z.n - a.n).slice(0, FLAT_MOST_CANDIDATES);
+  const weighed = overPicture(found, tones);
   let held = 0;
-  for (const b of sums.values()) held += b.n;
+  for (const k of weighed) held += k.n;
   if (!held) return [];
   // The paper is a colour here, unlike a split: a flattened picture is still a picture, and white
   // areas are white rather than missing.
-  const candidates = gatheredColours(sums, (v) => v)
-    .filter((k) => k.n >= held * FLATTEN_LEAST)
-    .sort((a, z) => z.n - a.n)
-    .slice(0, FLAT_MOST_CANDIDATES);
+  const candidates = weighed.filter((k) => k.n >= held * FLATTEN_LEAST).sort((a, z) => z.n - a.n);
   return toCount(candidates, Math.max(1, count))
     .sort((a, z) => z.lab[0] - a.lab[0])
     .map((k) => toHex([k.r / k.n, k.g / k.n, k.b / k.n]));
@@ -1265,10 +1310,12 @@ function flatBuckets(tones: Tones): { sums: Map<number, Bucket>; flat: number } 
 
 /**
  * The buckets gathered into colours: biggest first, so a colour's own bucket is there to take the
- * rest of its smear, and each bucket joins the colour it is near enough to be.
+ * rest of its smear, and each bucket joins the colour it is near enough to be. Gathered into
+ * colours already found, where some are given: those take their smears first, and what is near
+ * none of them is a colour of its own.
  */
-function gatheredColours(sums: Map<number, Bucket>, adjust: (v: number) => number): FlatColour[] {
-  const kept: FlatColour[] = [];
+function gatheredColours(sums: Map<number, Bucket>, adjust: (v: number) => number, into: FlatColour[] = []): FlatColour[] {
+  const kept: FlatColour[] = into;
   for (const b of [...sums.values()].sort((a, z) => z.n - a.n)) {
     const rgb = [adjust(b.r / b.n), adjust(b.g / b.n), adjust(b.b / b.n)];
     const at = lab(rgb[0], rgb[1], rgb[2]);

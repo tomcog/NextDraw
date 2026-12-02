@@ -59,3 +59,19 @@ test("flatten: the paper is a colour here, not left out", async () => {
   assert.ok(nearest(two, [255, 255, 255]) <= 3, `white should be one of them: ${two.join(" ")}`);
   assert.ok(nearest(two, RED) <= 3, `the red should be the other: ${two.join(" ")}`);
 });
+
+test("flatten: a pale subject against a smooth sky keeps its light colour", async () => {
+  // The case that lost it (Tom, 2026-11-29): a photograph of a pale tree against a clear sky. The sky
+  // is smooth, so nearly every flat pixel in the picture is sky; the trunk is textured, so hardly any
+  // of it is flat at all. Counted by the flat insides alone the trunk is a twentieth of one per cent
+  // and falls under the smallest share a colour may hold, and the picture flattens to shades of sky.
+  const noise = (x: number, y: number) => ((x * 7919 + y * 104729) % 25) - 12;
+  await picture("data:treeonsky", (x, y) => {
+    if (x >= 100 && x < 120) return [205 + noise(x, y), 200 + noise(y, x), 195 + noise(x, x + y)];
+    return [10 + Math.round(y / 24), 170 + Math.round(y / 10), 200 + Math.round(y / 12)];
+  });
+  const three = flattenedColours("data:treeonsky", 3);
+  const pale = three.filter((c) => of(c).every((v) => v >= 170));
+  assert.ok(pale.length >= 1, `the trunk should be one of them: ${three.join(" ")}`);
+  assert.ok(nearest(three, [205, 200, 195]) <= 20, `and it should be its own colour: ${three.join(" ")}`);
+});
