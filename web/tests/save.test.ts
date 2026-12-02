@@ -35,7 +35,7 @@ const fills: Fill[] = [
   { id: "f2", shapeId: "rect", angle: 135, spacingMm: 1.5, scale: 100, custom: true },
 ];
 
-const reopened = () => parseDrawing(buildSvg(shapes, fills, layers, page, { paperSizeId: "letter", toolName: "Paper-Mate Flair Medium" }));
+const reopened = () => parseDrawing(buildSvg(shapes, fills, layers, page, { toolName: "Paper-Mate Flair Medium" }));
 const near = (a: number | undefined, b: number | undefined, what: string) =>
   assert.ok(Math.abs((a ?? 0) - (b ?? 0)) < 1e-3, `${what}: ${a} ≠ ${b}`);
 
@@ -68,7 +68,7 @@ test("a turned shape's copies are each turned in their own place, as its fills a
   // The turn goes inside each copy's placement. Wrapped round the whole set instead, it swings every
   // copy's offset about the first one's middle, and Plot - which draws the file as written - shows
   // the outlines away from the fills and from where Studio draws them.
-  const svg = buildSvg(shapes, fills, layers, page, { paperSizeId: "letter", toolName: "Paper-Mate Flair Medium" });
+  const svg = buildSvg(shapes, fills, layers, page, { toolName: "Paper-Mate Flair Medium" });
   assert.doesNotMatch(svg, /<g transform="rotate\(45 [^"]+">\s*<g transform="translate/, "the turn wraps the copies");
   for (const id of ["turnedRow", "turnedRow-r2", "turnedRow-r3"]) {
     assert.match(svg, new RegExp(`<g transform="rotate\\(45 [^"]+">\\s*<[a-z]+[^>]*\\bid="${id}"`), `${id} is not turned on its own`);
@@ -101,7 +101,7 @@ test("fills come back on their shape, with their angle, spacing and whether they
 
 test("saving what was opened writes the same file again", () => {
   const back = reopened();
-  const again = (o: typeof back) => buildSvg(o.shapes, o.fills, o.layers, o.page, { paperSizeId: "letter", toolName: o.tool ?? "" });
+  const again = (o: typeof back) => buildSvg(o.shapes, o.fills, o.layers, o.page, { toolName: o.tool ?? "" });
   assert.equal(again(parseDrawing(again(back))), again(back));
 });
 

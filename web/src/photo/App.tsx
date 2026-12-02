@@ -19,7 +19,7 @@ import { UnsavedChangesModal } from "../shared/components/UnsavedChangesModal";
 import { StatusBanner, type BannerMessage } from "../shared/components/StatusBanner";
 import { api, postJSON } from "../shared/lib/api";
 import { isSvgFile, useFileDrop } from "../shared/lib/useFileDrop";
-import { NEW_ARTBOARD as NEW_DRAWING_ARTBOARD, NEW_MARGIN_IN, NEW_PAPER_COLOR, PAPER_SIZES } from "../shared/lib/constants";
+import { NEW_ARTBOARD as NEW_DRAWING_ARTBOARD, NEW_MARGIN_IN, NEW_PAPER_COLOR } from "../shared/lib/constants";
 import { marginsAll, marginsTimes, type Margins } from "../shared/lib/geometry";
 import { load, save as remember } from "../shared/lib/storage";
 import type { Info, PlotterModel, Preset } from "../shared/lib/types";
@@ -61,11 +61,6 @@ import styles from "./App.module.css";
 // that Plot plots and Studio opens. Image conversion and calibration both moved here from Studio
 // (docs/photo.md). A photo drawing is Studio's drawing model, shared: Photo holds the whole drawing -
 // anything Studio added to it too, which it saves back untouched - and works on its photos.
-
-// Page sizes, in inches, from the list Plot offers, stored width-first as Studio stores them.
-const SIZES = PAPER_SIZES.filter((p) => p.w && p.h).map((p) => ({ id: p.id, name: p.name, w: p.w! / 25.4, h: p.h! / 25.4 }));
-const sizeIdOf = (artboard: Page) =>
-  SIZES.find((s) => (Math.abs(s.w - artboard.w) < 0.01 && Math.abs(s.h - artboard.h) < 0.01) || (Math.abs(s.h - artboard.w) < 0.01 && Math.abs(s.w - artboard.h) < 0.01))?.id ?? "custom";
 
 // This browser's choices, Photo's own: the tool and paper on the plotter for photos needn't be the
 // ones Studio was last drawing with. The drawing worked on last is picked up again on return.
@@ -114,7 +109,6 @@ export default function App() {
     file.touch();
   };
   useEffect(() => remember(PAPER_COLOR_KEY, paperColor), [paperColor]);
-  const sizeId = useMemo(() => sizeIdOf(artboard), [artboard]);
 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean; progress?: boolean }>({ text: "", ok: true });
@@ -285,7 +279,7 @@ export default function App() {
   // when it's changed or replaced in another app or window (showCurrent, below). Work kept in this
   // browser from before there was one is put back first, once (resumeKept).
   const file = useDrawingFile({
-    shapes, fills, layers, artboard, paper, sizeId, toolName, paperColor, fonts, margins, setBusy, setMessage,
+    shapes, fills, layers, artboard, paper, toolName, paperColor, fonts, margins, setBusy, setMessage,
     onCurrent: (current) => showCurrent(current),
     beforeStart: () => resumeKept(),
   });
@@ -508,7 +502,7 @@ export default function App() {
       const folder = saved ? saved.path.slice(0, saved.path.lastIndexOf("/")) : saveTo;
       const res = await postJSON<{ name: string; folder: string }>("/api/studio/save", {
         name: cleanFileName(name),
-        svg: buildSvg(work.shapes, work.fills, work.layers, work.page, { paperSizeId: sizeIdOf(paper ?? work.page), toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}) }),
+        svg: buildSvg(work.shapes, work.fills, work.layers, work.page, { toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}) }),
         ...(folder ? { folder } : {}),
       });
       await dropWork();

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { DOMParser } from "linkedom";
 import { buildSvg } from "../src/shared/lib/drawing/svg";
 import { drawingSizes, parseDrawing } from "../src/shared/lib/drawing/parse";
+import { paperSizeIdOf } from "../src/shared/lib/constants";
 import { marginsAll } from "../src/shared/lib/geometry";
 import type { Layer, Page, Shape } from "../src/shared/lib/drawing/shapes";
 
@@ -15,7 +16,7 @@ const artboard: Page = { w: 8, h: 10 };
 const layers: Layer[] = [{ id: "a", name: "Black", color: "#231f20" }];
 const shapes: Shape[] = [{ id: "r", kind: "rect", x: 2, y: 2, x2: 6, y2: 8, layerId: "a" }];
 const save = (page: Page, opts: Parameters<typeof buildSvg>[4]) => buildSvg(shapes, [], layers, page, opts);
-const bare = { paperSizeId: "custom", toolName: "EnerGel" };
+const bare = { toolName: "EnerGel" };
 
 test("artboard: margins are kept with the drawing and come back as they went", () => {
   const margins = { top: 1, right: 1.5, bottom: 2, left: 1.5 };
@@ -63,6 +64,28 @@ test("artboard: with no sheet chosen, the drawing is for a sheet its own size", 
   const back = parseDrawing(save(artboard, bare));
   assert.deepEqual(back.artboard, artboard);
   assert.ok(back.paper && Math.abs(back.paper.w - 8) < 0.01 && Math.abs(back.paper.h - 10) < 0.01, "the artboard is written as the paper too");
+});
+
+// The name written beside the paper's width and height is a name for THOSE numbers. It used to be
+// passed in, and Studio and Image passed the artboard's size, so a drawing on a sheet of its own was
+// saved with the sheet's measurements under the artboard's name - and Plot's Layout card, which
+// shows the name, said one size while the preview drew the other (Tom, 2026-12-01).
+const paperSizeOf = (svg: string) => JSON.parse(/<nds:plot>(.*?)<\/nds:plot>/s.exec(svg)![1]).paper.paper_size;
+
+test("artboard: the paper's size is named after the paper, not the artboard", () => {
+  // An 8 × 10 artboard on an 18 × 24 sheet: the sheet is called 18x24.
+  assert.equal(paperSizeOf(save(artboard, { ...bare, paper: { w: 18, h: 24 } })), "18x24");
+  // Whichever way round it lies, and whether or not the artboard is a listed size itself.
+  assert.equal(paperSizeOf(save({ w: 11, h: 17 }, { ...bare, paper: { w: 24, h: 18 } })), "18x24");
+  // A sheet of no listed size is Custom, and so is an artboard of none with no sheet chosen.
+  assert.equal(paperSizeOf(save(artboard, { ...bare, paper: { w: 13, h: 19 } })), "custom");
+  // With no sheet chosen the artboard IS the sheet, so it names itself - either way round.
+  assert.equal(paperSizeOf(save(artboard, bare)), "8x10");
+  assert.equal(paperSizeOf(save({ w: 11, h: 8.5 }, bare)), "letter");
+  // And the same answer is what Plot's Layout card reads, from the millimetres in the block rather
+  // than the name beside them: an older file naming an 18 × 24 sheet "11x17" still says 18 × 24.
+  assert.equal(paperSizeIdOf(609.6, 457.2), "18x24");
+  assert.equal(paperSizeIdOf(330.2, 482.6), "custom", "13 × 19 is in no list");
 });
 
 test("artboard: a drawing with no plot block has an artboard and no paper", () => {

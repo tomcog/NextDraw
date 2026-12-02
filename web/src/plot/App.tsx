@@ -3,7 +3,7 @@ import { Button, Card } from "@tomcoggia/ui";
 import styles from "./App.module.css";
 import { isSvgFile, useFileDrop } from "../shared/lib/useFileDrop";
 import { api, postJSON } from "../shared/lib/api";
-import { barrelOffsetMm, BUSY_STATES, DEFAULT_SETTINGS, IDRAW_MODEL, NONE_PEN, PAPER_SIZES, penWidthOf, PLOTTING_STATES, PRESET_FIELD_NAMES, PRESET_FIELDS, STEPS, STORAGE } from "../shared/lib/constants";
+import { barrelOffsetMm, BUSY_STATES, DEFAULT_SETTINGS, IDRAW_MODEL, NONE_PEN, PAPER_SIZES, paperSizeIdOf, penWidthOf, PLOTTING_STATES, PRESET_FIELD_NAMES, PRESET_FIELDS, STEPS, STORAGE } from "../shared/lib/constants";
 import { cleanNote, fmtLen, listOf, marginsSaid } from "../shared/lib/format";
 import { lightness } from "../shared/lib/color";
 import { fitsOnBed, fitsOnPaper, footprint, marginsTimes, marginsTurned, minPlacement, turnedFootprint, type Margins } from "../shared/lib/geometry";
@@ -828,7 +828,9 @@ export default function App() {
     ...(trimMarks ? { trim: trimMarks } : {}),
     ...(blocks ? { blocks } : {}),
     ...(signature ? { signature } : {}),
-    paper: { paper_size: settings.paper_size, paper_w: settings.paper_w, paper_h: settings.paper_h, paper_x: settings.paper_x, paper_y: settings.paper_y, paper_color: settings.paper_color },
+    // The sheet's name is written from its width and height, as every app writes it now, so a wrong
+    // one read out of an older file isn't put back (Tom, 2026-12-01).
+    paper: { paper_size: paperSizeIdOf(settings.paper_w, settings.paper_h), paper_w: settings.paper_w, paper_h: settings.paper_h, paper_x: settings.paper_x, paper_y: settings.paper_y, paper_color: settings.paper_color },
   };
   const saveKey = JSON.stringify(drawingNow);
   refs.current.unsaved = savedKey.current !== null && saveKey !== savedKey.current;
@@ -1515,16 +1517,15 @@ export default function App() {
 
   /* ---------- Paper ---------- */
 
-  // A drawing saved on Custom whose width and height are one of the sizes is shown as that size, as
-  // Studio shows it.
-  const paperSizeId = useMemo(() => {
-    if (settings.paper_size !== "custom") return settings.paper_size;
-    const { paper_w: w, paper_h: h } = settings;
-    const match = PAPER_SIZES.find(
-      (p) => p.w && p.h && ((Math.abs(p.w - w) < 0.01 && Math.abs(p.h - h) < 0.01) || (Math.abs(p.h - w) < 0.01 && Math.abs(p.w - h) < 0.01)),
-    );
-    return match?.id ?? "custom";
-  }, [settings.paper_size, settings.paper_w, settings.paper_h]);
+  // What the sheet is called: read from the width and height the preview draws, never from the name
+  // saved beside them. The two could disagree - Studio and Image used to write the paper under the
+  // ARTBOARD's name - and the card then said one size while the sheet on the bed was another, until
+  // another size was picked and this one chosen again (Tom, 2026-12-01). A Custom width and height
+  // that are one of the sizes are still shown as that size, as Studio shows them.
+  const paperSizeId = useMemo(
+    () => paperSizeIdOf(settings.paper_w, settings.paper_h),
+    [settings.paper_w, settings.paper_h],
+  );
 
   const pickPaperSize = (id: string) => {
     const size = PAPER_SIZES.find((p) => p.id === id);
@@ -1636,8 +1637,7 @@ export default function App() {
     try {
       const font = await loadFont(SHEET_FONT);
       const shapes = made.shapes.map((sh) => (sh.kind === "text" ? fitText(sh, font) : sh));
-      const sizeId = PAPER_SIZES.find((p) => p.id === settings.paper_size)?.id ?? "custom";
-      const svg = buildSvg(shapes, made.fills, made.layers, page, { paperSizeId: sizeId, toolName: active.name, fonts: { [SHEET_FONT]: font } });
+      const svg = buildSvg(shapes, made.fills, made.layers, page, { toolName: active.name, fonts: { [SHEET_FONT]: font } });
       const saved = await postJSON<{ name: string; path: string; folder: string }>("/api/studio/save", {
         name: `${active.name} ${kind === "calibration" ? "calibration" : "color pairs"}`,
         svg,

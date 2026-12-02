@@ -58,8 +58,7 @@ interface Options {
   artboard: Page;
   /** The sheet it is for, carried through to the block Plot reads. Null: its own size. */
   paper?: Page | null;
-  /** What goes into the file besides the drawing: its paper size and color, its tool, and the fonts its text is in. */
-  sizeId: string;
+  /** The drawing tool, written into the file so Plot opens the drawing with the same one chosen. */
   toolName: string;
   /** The paper's color, kept in the drawing so every app shows the same paper. */
   paperColor: string;
@@ -105,7 +104,7 @@ const same = (a: Snapshot | null, b: Snapshot) =>
  * - in Plot, the other editor, another window - come back through onCurrent while nothing here is
  * waiting to be sent.
  */
-export function useDrawingFile({ shapes, fills, layers, artboard, paper, sizeId, toolName, paperColor, dropPaths, fonts, margins, setBusy, setMessage, onCurrent, beforeStart }: Options) {
+export function useDrawingFile({ shapes, fills, layers, artboard, paper, toolName, paperColor, dropPaths, fonts, margins, setBusy, setMessage, onCurrent, beforeStart }: Options) {
   const [name, setName] = useState("Untitled");
   const [saved, setSaved] = useState<Saved>(null);
   // Where a drawing that has never been saved will be: files stacked into one are saved next to the
@@ -176,7 +175,7 @@ export function useDrawingFile({ shapes, fills, layers, artboard, paper, sizeId,
   // What a send needs that changes with every render.
   const latest = useRef<{ svg: () => string; file: FileState }>({ svg: () => "", file: {} as FileState });
   latest.current = {
-    svg: () => buildSvg(shapes, fills, layers, artboard, { paperSizeId: sizeId, toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}), ...(dropPaths !== undefined ? { dropPaths } : {}) }),
+    svg: () => buildSvg(shapes, fills, layers, artboard, { toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}), ...(dropPaths !== undefined ? { dropPaths } : {}) }),
     file: { name, saved, saveTo, foreign, openedAs },
   };
   // Whether the drawing differs from its file, asked at the moment: the dirty state lags a render
@@ -509,7 +508,7 @@ export function useDrawingFile({ shapes, fills, layers, artboard, paper, sizeId,
       const apart = conflict.current;
       if (!apart) await flush();
       const drawing = now();
-      const svg = buildSvg(shapes, fills, layers, artboard, { paperSizeId: sizeId, toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}), ...(dropPaths !== undefined ? { dropPaths } : {}) });
+      const svg = buildSvg(shapes, fills, layers, artboard, { toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}), ...(dropPaths !== undefined ? { dropPaths } : {}) });
       // Only the drawing's own file is written over. A drawing never saved, or saved under a new name,
       // that lands on a name already taken is numbered by the server instead - a new drawing is named
       // after its picture, and two pictures can share a name.
@@ -571,7 +570,7 @@ export function useDrawingFile({ shapes, fills, layers, artboard, paper, sizeId,
     }
     setBusy(true);
     try {
-      const svg = buildSvg(snapshotShapes(shapes), fills, layers, artboard, { paperSizeId: sizeId, toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}), ...(dropPaths !== undefined ? { dropPaths } : {}) });
+      const svg = buildSvg(snapshotShapes(shapes), fills, layers, artboard, { toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}), ...(dropPaths !== undefined ? { dropPaths } : {}) });
       return await postJSON<{ name: string; path: string; folder: string }>("/api/studio/save", {
         name: cleanFileName(snapshotName(name)),
         svg,

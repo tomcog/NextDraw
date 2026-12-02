@@ -1,3 +1,4 @@
+import { paperSizeIdOf } from "../constants";
 import { type Margins } from "../geometry";
 import { fillRuns, fillTarget, type Fill } from "./hatch";
 import { curveStrokes, pointsAttr, type Point } from "./parametric";
@@ -236,6 +237,11 @@ export function svgForMarks(runs: Point[][], strokeIn = STROKE_IN): string {
 function plotBlock(artboard: Page, opts: SaveOptions): string {
   // The sheet, which is the drawing's own size until someone chooses otherwise.
   const paper = opts.paper ?? artboard;
+  // What that sheet is called, read from the sheet itself. It used to be passed in, and Studio and
+  // Image passed the ARTBOARD's size: a drawing on a sheet of its own was written with the paper's
+  // width and height under the artboard's name, and Plot's Layout card - which showed the name -
+  // then said one size while the preview drew another (Tom, 2026-12-01).
+  const sizeId = paperSizeIdOf(paper.w * 25.4, paper.h * 25.4);
   const settings = {
     placement: { x: 0, y: 0 },
     scale: 100,
@@ -246,7 +252,7 @@ function plotBlock(artboard: Page, opts: SaveOptions): string {
       paper_h: Number((paper.h * 25.4).toFixed(2)),
       paper_x: 0,
       paper_y: 0,
-      paper_size: opts.paperSizeId || "custom",
+      paper_size: sizeId,
       ...(opts.paperColor ? { paper_color: opts.paperColor } : {}),
     },
     // Drop paths, when the app sets it: null is off, said out loud so turning it off here turns it
@@ -349,7 +355,6 @@ function designBlock(fills: Fill[], shapes: Shape[], layers: Layer[], margins?: 
 }
 
 export interface SaveOptions {
-  paperSizeId: string;
   /**
    * The sheet the drawing is for, in inches, written into the block Plot reads (2026-11-23). Left
    * out, the artboard is written as the paper too - a drawing nobody has chosen a sheet for is

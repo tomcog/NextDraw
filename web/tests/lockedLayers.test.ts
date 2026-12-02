@@ -19,6 +19,6 @@ const shapes: Shape[] = [
 ];
 
 test("a locked layer comes back locked", () => {
-  const back = parseDrawing(buildSvg(shapes, [], layers, page, { paperSizeId: "letter", toolName: "" })).layers;
+  const back = parseDrawing(buildSvg(shapes, [], layers, page, { toolName: "" })).layers;
   assert.deepEqual(back.map((l) => [l.name, Boolean(l.locked)]), [["Black", true], ["Red", false]]);
 });

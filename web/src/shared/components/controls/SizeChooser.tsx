@@ -3,19 +3,9 @@ import { InputSelect } from "@tomcoggia/ui";
 import styles from "./controls.module.css";
 import { LengthField } from "./LengthField";
 import { LieSwitch } from "./LieSwitch";
-import { PAPER_SIZES } from "../../lib/constants";
+import { PAPER_SIZES, paperSizeIdOf } from "../../lib/constants";
 import { fmtLen } from "../../lib/format";
 import type { Units } from "../../lib/types";
-
-/** The listed size a width and height are, whichever way round they lie, or "custom" for neither.
- *  In mm, loosely enough that a size written to a file in inches and read back is still itself:
- *  no two of the list are within a millimetre of each other. */
-function sizeIdFor(w: number, h: number) {
-  const match = PAPER_SIZES.find(
-    (p) => (Math.abs(p.w - w) < 0.05 && Math.abs(p.h - h) < 0.05) || (Math.abs(p.h - w) < 0.05 && Math.abs(p.w - h) < 0.05),
-  );
-  return match?.id ?? "custom";
-}
 
 /**
  * Shared: how a size is chosen - the Paper card's control, and the Artboard card's (2026-11-23).
@@ -57,7 +47,7 @@ export function SizeChooser({ w, h, sizeId, units, what, canTurn = true, showLab
   // long edge across where that is not the user's to change.
   const landscape = canTurn ? w >= h : true;
   const [typing, setTyping] = useState(false);
-  const custom = typing || (sizeId ?? sizeIdFor(w, h)) === "custom";
+  const custom = typing || (sizeId ?? paperSizeIdOf(w, h)) === "custom";
 
   const pick = (id: string) => {
     setTyping(id === "custom");
@@ -84,7 +74,7 @@ export function SizeChooser({ w, h, sizeId, units, what, canTurn = true, showLab
           size="md"
           label={`${what.charAt(0).toUpperCase()}${what.slice(1)} size`}
           hideLabel={!showLabel}
-          value={custom ? "custom" : (sizeId ?? sizeIdFor(w, h))}
+          value={custom ? "custom" : (sizeId ?? paperSizeIdOf(w, h))}
           disabled={disabled}
           onChange={(e) => pick(e.target.value)}
         >

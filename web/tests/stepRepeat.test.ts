@@ -35,7 +35,7 @@ test("no copies is the shape alone", () => {
 });
 
 test("a step repeat is saved and read back", () => {
-  const svg = buildSvg([square], [], layers, page, { paperSizeId: "letter", toolName: "", paperColor: "#ffffff", fonts: {} });
+  const svg = buildSvg([square], [], layers, page, { toolName: "", paperColor: "#ffffff", fonts: {} });
   const back = parseDrawing(svg).shapes.find((s) => s.id === "sq");
   assert.deepEqual(back?.repeat, step);
 });

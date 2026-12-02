@@ -19,7 +19,7 @@ const shapes: Shape[] = [
   { id: "three", kind: "line", x: 5, y: 5, x2: 6, y2: 6, layerId: "a", group: "g2" },
   { id: "four", kind: "line", x: 6, y: 5, x2: 7, y2: 6, layerId: "a", group: "g2" },
 ];
-const file = buildSvg(shapes, [], layers, page, { paperSizeId: "letter", toolName: "" });
+const file = buildSvg(shapes, [], layers, page, { toolName: "" });
 
 test("a shape is written as a group inside its layer", () => {
   assert.match(file, /<g id="studio-group-g1" inkscape:label="Flower">/);
@@ -47,7 +47,7 @@ test("saving what was opened writes the same file again", () => {
   // reopening lists it last - the order Studio has always given such paths.
   const save = (text: string) => {
     const back = parseDrawing(text);
-    return buildSvg(back.shapes, back.fills, back.layers, back.page, { paperSizeId: "letter", toolName: "" });
+    return buildSvg(back.shapes, back.fills, back.layers, back.page, { toolName: "" });
   };
   const once = save(file);
   assert.equal(save(once), once);
@@ -99,7 +99,7 @@ test("a shape is hatched as one area: a path inside another leaves a hole, and t
     const xs = run.map((p) => p.x).sort((m, n) => m - n);
     assert.ok(xs[1] <= 2 + 1e-6 || xs[0] >= 4 - 1e-6, `a line at y=${y} crosses the hole: ${JSON.stringify(run)}`);
   }
-  const saved = buildSvg(ring, [fill], layers, page, { paperSizeId: "letter", toolName: "" });
+  const saved = buildSvg(ring, [fill], layers, page, { toolName: "" });
   assert.match(saved, /<g id="studio-fill-f9"/);
   const back = parseDrawing(saved);
   assert.deepEqual(back.fills.map((f) => f.shapeId), ["g9"]);

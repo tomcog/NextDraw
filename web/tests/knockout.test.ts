@@ -102,7 +102,7 @@ import { withKnockout, knockoutPlaced } from "../src/shared/lib/drawing/knockout
 import type { Layer } from "../src/shared/lib/drawing/shapes";
 (globalThis as { DOMParser?: unknown }).DOMParser = DOMParser;
 
-const saveOpts = { paperSizeId: "letter", toolName: "Test" };
+const saveOpts = { toolName: "Test" };
 const page = { w: 11, h: 8.5 };
 const pageLayers: Layer[] = [
   { id: "black", name: "Black", color: "#1d1d1f" },

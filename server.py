@@ -1807,9 +1807,16 @@ def carry_plot_block(svg, source):
     where the drawing sits, its scale, the inks, links and order chosen for plotting it - is Plot's,
     and the editors only know the fresh defaults they write into a new file. Replacing the block would
     undo every one of those choices each time the drawing was edited. Except the names Plot once gave
-    layers after their inks, and what is chosen in every app - the drawing tool, and the paper's size,
-    the way it lies and its color: the editor's win. Where the paper sits on the bed stays Plot's, and
-    so does the whole paper of a drawing Plot trimmed, whose page is no longer the paper.
+    layers after their inks, and what is chosen in the editors - the drawing tool, and the surface the
+    art is made on: theirs win.
+
+    The sheet is Plot's. The editors had a Paper card until the paper left them (2026-11-23) and their
+    size won here because it was a choice; since then they have no sheet to choose, only the one they
+    last read out of the drawing - so taking theirs put a stale sheet back over a chosen one every
+    time a tab sent a change it had been holding, and Plot's Layout card followed it (Tom,
+    2026-12-01). A drawing nobody has chosen a sheet for still takes the editor's, which is that
+    drawing's own size. Where the paper sits on the bed stays Plot's, and so does the whole paper of a
+    drawing Plot trimmed, whose page is no longer the paper.
     """
     try:
         from lxml import etree
@@ -1834,8 +1841,13 @@ def carry_plot_block(svg, source):
                 kept["drop_paths"] = drop
         paper = theirs.get("paper")
         if isinstance(paper, dict) and not kept.get("original_page"):
-            chosen = {k: paper[k] for k in ("paper_size", "paper_w", "paper_h", "paper_color") if k in paper}
-            kept["paper"] = {**(kept.get("paper") or {}), **chosen}
+            mine = kept.get("paper") if isinstance(kept.get("paper"), dict) else {}
+            # The surface the art is made on, wherever it was set.
+            chosen = {k: paper[k] for k in ("paper_color",) if k in paper}
+            # And the sheet itself only where none has been chosen: then the drawing's own size is it.
+            if not (mine.get("paper_w") and mine.get("paper_h")):
+                chosen.update({k: paper[k] for k in ("paper_size", "paper_w", "paper_h") if k in paper})
+            kept["paper"] = {**mine, **chosen}
         write_plot(root, kept)
         return etree.tostring(root, encoding="unicode", xml_declaration=False)
     except Exception:  # noqa: BLE001 - an unreadable old drawing is simply replaced, as before

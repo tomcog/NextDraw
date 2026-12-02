@@ -43,7 +43,7 @@ test("old trim marks: they come back as the lines in the file, not as a curve", 
 
 test("old trim marks: writing the drawing back keeps every line", () => {
   const back = parseDrawing(old);
-  const again = buildSvg(back.shapes, [], back.layers, page, { paperSizeId: "custom", toolName: "EnerGel" });
+  const again = buildSvg(back.shapes, [], back.layers, page, { toolName: "EnerGel" });
   assert.ok(!again.includes('"kind":"trim"'), "nothing calls them a curve any more");
   const read = parseDrawing(again);
   const layer = read.layers.find((l) => l.name === `Black - ${TRIM_LABEL}`)!;

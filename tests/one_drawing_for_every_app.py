@@ -9,8 +9,8 @@ What has to hold:
 - saving from an editor writes the file - Plot's choices included - and leaves nothing to save;
 - a file changed on disk is not reopened over edits not saved;
 - a change to a drawing that has since been replaced by another is refused;
-- the paper is the same in every app: an editor's new paper replaces Plot's, where it sits on the bed
-  staying Plot's, and Plot's new paper is a change the editors are told of.
+- the sheet chosen in Plot stands through the editors' changes, which can only carry it; the surface
+  colour and a drawing with no sheet chosen are theirs, and Plot's new paper is a change they're told of.
 
 Runs on its own, against a temporary folder:   python3 tests/one_drawing_for_every_app.py
 """
@@ -140,16 +140,20 @@ def main():
     edited = client.get("/api/status").get_json().get("file_edited")
     res = client.post("/api/current", json={"svg": drawing("new", {"tool": "Pen", "paper": {"paper_size": "9x12", "paper_w": 304.8, "paper_h": 228.6, "paper_x": 0, "paper_y": 0, "paper_color": "#c6a57a"}}),
                                             "name": "sunset", "base": sunset, "dirty": True})
-    check("an editor's new paper is taken", res.status_code, 200)
+    check("an editor's change is taken", res.status_code, 200)
     paper = paper_of(client.get("/api/current").get_json()["svg"])
-    check("its size, the way it lies and its color", (paper.get("paper_size"), paper.get("paper_w"), paper.get("paper_h"), paper.get("paper_color")), ("9x12", 304.8, 228.6, "#c6a57a"))
+    # The editor has no sheet to choose - it can only send back the one it last read - so the sheet it
+    # names is ignored. Sent while Plot's change was still on its way, it used to put the old sheet
+    # back for good, and Plot's Layout card went with it (Tom, 2026-12-01).
+    check("the sheet chosen in Plot stands", (paper.get("paper_size"), paper.get("paper_w"), paper.get("paper_h")), ("letter", 215.9, 279.4))
+    check("the surface the art is made on is the editor's", paper.get("paper_color"), "#c6a57a")
     check("where it sits on the bed stays Plot's", paper.get("paper_x"), 5)
     edited = client.get("/api/status").get_json().get("file_edited")
     client.post("/api/drawing", json={"file": "sunset.svg", "plot": {"placement": {"x": 0, "y": 0}, "scale": 100, "rotation": 0,
-                                      "paper": {"paper_size": "9x12", "paper_w": 304.8, "paper_h": 228.6, "paper_x": 5, "paper_y": 0, "paper_color": "#c6a57a"}}})
+                                      "paper": {"paper_size": "letter", "paper_w": 215.9, "paper_h": 279.4, "paper_x": 5, "paper_y": 0, "paper_color": "#c6a57a"}}})
     check("Plot saving the same paper isn't news to the editors", client.get("/api/status").get_json().get("file_edited"), edited)
     client.post("/api/drawing", json={"file": "sunset.svg", "plot": {"placement": {"x": 0, "y": 0}, "scale": 100, "rotation": 0,
-                                      "paper": {"paper_size": "9x12", "paper_w": 228.6, "paper_h": 304.8, "paper_x": 5, "paper_y": 0, "paper_color": "#c6a57a"}}})
+                                      "paper": {"paper_size": "letter", "paper_w": 279.4, "paper_h": 215.9, "paper_x": 5, "paper_y": 0, "paper_color": "#c6a57a"}}})
     check("Plot turning the paper is", client.get("/api/status").get_json().get("file_edited") != edited, True)
     check("and still has nothing saved", client.get("/api/current").get_json()["dirty"], True)
 
@@ -169,6 +173,15 @@ def main():
     res = client.post("/api/current", json={"svg": drawing("late"), "name": "portrait", "base": base, "dirty": True})
     check("is refused", res.status_code, 409)
     check("and the new drawing stands", 'id="after"' in client.get("/api/current").get_json()["svg"], True)
+
+    print("\na drawing nobody has chosen a sheet for")
+    client.post("/api/current", json={"svg": drawing("fresh", {"tool": "Pen"}), "name": "fresh", "base": None, "dirty": True})
+    fresh = client.get("/api/current").get_json()["opened"]
+    res = client.post("/api/current", json={"svg": drawing("fresh-again", {"tool": "Pen", "paper": {"paper_size": "letter", "paper_w": 279.4, "paper_h": 215.9, "paper_x": 0, "paper_y": 0, "paper_color": "#ffffff"}}),
+                                            "name": "fresh", "base": fresh, "dirty": True})
+    check("the editor's change is taken", res.status_code, 200)
+    paper = paper_of(client.get("/api/current").get_json()["svg"])
+    check("with no sheet chosen, the drawing's own size is the sheet", (paper.get("paper_size"), paper.get("paper_w"), paper.get("paper_h")), ("letter", 279.4, 215.9))
 
     print(f"\n{'all good' if not failures else f'{len(failures)} failed'}")
     sys.exit(1 if failures else 0)

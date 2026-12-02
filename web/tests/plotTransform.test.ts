@@ -22,7 +22,7 @@ const withLayerTransform = (svg: string, matrix: string) =>
   svg.replace(/(<g\b[^>]*inkscape:groupmode="layer")/g, `$1 transform="${matrix}"`);
 
 test("a curve's box follows its layer scaled and moved, as Fit leaves it", () => {
-  const svg = withLayerTransform(buildSvg([words], [], layers, page, { paperSizeId: "letter", toolName: "" }), "matrix(2,0,0,2,1,0.5)");
+  const svg = withLayerTransform(buildSvg([words], [], layers, page, { toolName: "" }), "matrix(2,0,0,2,1,0.5)");
   const [t] = parseDrawing(svg).shapes.filter((s) => s.kind === "curve");
   close(t.x, 3, "x"); close(t.y, 2.5, "y"); close(t.x2, 7, "x2"); close(t.y2, 4.5, "y2");
   assert.equal(t.rotation, undefined);
@@ -30,7 +30,7 @@ test("a curve's box follows its layer scaled and moved, as Fit leaves it", () =>
 
 test("and turned a quarter right about its layer's turn, its box the same size about its new middle", () => {
   // A right turn about (2, 1.5), the curve's middle: x' = -y + 3.5, y' = x - 0.5.
-  const svg = withLayerTransform(buildSvg([words], [], layers, page, { paperSizeId: "letter", toolName: "" }), "matrix(0,1,-1,0,3.5,-0.5)");
+  const svg = withLayerTransform(buildSvg([words], [], layers, page, { toolName: "" }), "matrix(0,1,-1,0,3.5,-0.5)");
   const [t] = parseDrawing(svg).shapes.filter((s) => s.kind === "curve");
   close((t.x + t.x2) / 2, 2, "middle x"); close((t.y + t.y2) / 2, 1.5, "middle y");
   close(t.x2 - t.x, 2, "width");
@@ -40,9 +40,9 @@ test("and turned a quarter right about its layer's turn, its box the same size a
 test("a picture sized to the page, then fitted from Plot, is placed where Plot put it - no longer sized to the page", () => {
   const pic: Shape = { id: "pic", kind: "photo", x: 0.5, y: 0.5, x2: 10.5, y2: 8, layerId: "a",
     photo: { src: "data:image/png;base64,", width: 4, height: 3, brightness: 0, contrast: 0, angle: 45, spacingMm: 1, levels: 4, fit: "fill", margin: 0.5 } as Shape["photo"] };
-  const plain = parseDrawing(buildSvg([pic], [], layers, page, { paperSizeId: "letter", toolName: "" })).shapes.find((s) => s.kind === "photo");
+  const plain = parseDrawing(buildSvg([pic], [], layers, page, { toolName: "" })).shapes.find((s) => s.kind === "photo");
   assert.equal(plain?.photo?.fit, "fill", "untouched, it stays sized to the page");
-  const svg = withLayerTransform(buildSvg([pic], [], layers, page, { paperSizeId: "letter", toolName: "" }), "matrix(0.9,0,0,0.9,0.55,0.425)");
+  const svg = withLayerTransform(buildSvg([pic], [], layers, page, { toolName: "" }), "matrix(0.9,0,0,0.9,0.55,0.425)");
   const fitted = parseDrawing(svg).shapes.find((s) => s.kind === "photo");
   assert.equal(fitted?.photo?.fit, undefined);
   close(fitted!.x, 1, "x");

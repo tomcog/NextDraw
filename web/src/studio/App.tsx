@@ -14,7 +14,7 @@ import { api } from "../shared/lib/api";
 import { isSvgFile, useFileDrop } from "../shared/lib/useFileDrop";
 import { marginsAll, marginsTimes, type FitAlign, type Margins } from "../shared/lib/geometry";
 import { load, save as remember } from "../shared/lib/storage";
-import { DEFAULT_SETTINGS, NEW_ARTBOARD, NEW_MARGIN_IN, NEW_PAPER_COLOR, PAPER_SIZES, penWidthOf } from "../shared/lib/constants";
+import { DEFAULT_SETTINGS, NEW_ARTBOARD, NEW_MARGIN_IN, NEW_PAPER_COLOR, penWidthOf } from "../shared/lib/constants";
 import type { Info, PenColor, PlotterModel, Preset } from "../shared/lib/types";
 import { listOf } from "../shared/lib/format";
 import { lightness } from "../shared/lib/color";
@@ -69,15 +69,6 @@ import { isKnockoutLayer, withKnockout } from "../shared/lib/drawing/knockout";
 import { turnDrawingOnPaper } from "../shared/lib/drawing/turnPaper";
 import { useSharedPen } from "../shared/lib/useSharedPen";
 import styles from "./App.module.css";
-
-// Page sizes, in inches, from the list Plot already offers. Stored width-first the way they're drawn
-// here, so "swap" is the only orientation control needed.
-const SIZES = PAPER_SIZES.filter((p) => p.w && p.h).map((p) => ({
- id: p.id,
- name: p.name,
- w: p.w! / 25.4,
- h: p.h! / 25.4,
-}));
 
 // Used when a tool has no palette of its own, so there is always a pen to draw with.
 const PLAIN_PEN: PenColor = { name: "Black", color: "#262626" };
@@ -332,14 +323,6 @@ export default function App() {
  const [simplifier, setSimplifier] = useState<SimplifierState>(SIMPLIFIER_START);
  const [simplifyScope, setSimplifyScope] = useState<"drawing" | "layer">(() => load<"drawing" | "layer">("studio-simplifier-scope") ?? "drawing");
  useEffect(() => remember("studio-simplifier-scope", simplifyScope), [simplifyScope]);
- const sizeId = useMemo(() => {
-  const match = SIZES.find(
-   (s) =>
-    (Math.abs(s.w - artboard.w) < 0.01 && Math.abs(s.h - artboard.h) < 0.01) ||
-    (Math.abs(s.h - artboard.w) < 0.01 && Math.abs(s.w - artboard.h) < 0.01),
-  );
-  return match ? match.id : "custom";
- }, [artboard]);
 
  // Drop paths (dropPaths.ts): some paths left out of the plot, the drawing keeping them all. Kept in
  // the file, so Plot plots it and can change it too; off, the numbers stay for turning it on again.
@@ -349,7 +332,7 @@ export default function App() {
  // The drawing is the current drawing, shared by the three apps: picked up on starting, and again
  // when it's changed or replaced in another app or window (showCurrent, below).
  const { name, setName, saved, dirty, lock, touch, loaded, combined, started, save, snapshot: takeSnapshot, open, openDropped, goTo, openIn } = useDrawingFile({
-  shapes, fills, layers, artboard, paper, sizeId, toolName, paperColor, dropPaths: drop.on ? drop.rule : null, fonts, margins, setBusy, setMessage, onCurrent: (current) => showCurrent(current),
+  shapes, fills, layers, artboard, paper, toolName, paperColor, dropPaths: drop.on ? drop.rule : null, fonts, margins, setBusy, setMessage, onCurrent: (current) => showCurrent(current),
  });
  // Set here: a change to the drawing, which Plot follows.
  const pickDrop = (on: boolean, rule: DropPaths) => {
@@ -1339,13 +1322,13 @@ export default function App() {
    return;
   }
   const wait = window.setTimeout(() => {
-   const svg = buildSvg(shapes, fills, layers, artboard, { paperSizeId: sizeId, toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}) });
+   const svg = buildSvg(shapes, fills, layers, artboard, { toolName, paperColor, fonts, margins, ...(paper ? { paper } : {}) });
    const out = droppedDrawing(svg, drop.rule);
    const ids = layerIds(layers.map((l) => l.name));
    setDropShown({ marks: new Map(layers.map((l, i) => [l.id, out.layers.get(ids[i]) ?? ""])), dropped: out.dropped, counted: out.counted });
   }, 120);
   return () => window.clearTimeout(wait);
- }, [drop, shapes, fills, layers, artboard, sizeId, toolName, paperColor, fonts, margins, paper]);
+ }, [drop, shapes, fills, layers, artboard, toolName, paperColor, fonts, margins, paper]);
 
  const canvasShapes = useMemo(() => {
   const list = simplifierShowing ? simplifierPreview!.shapes : jiggleShowing ? jigglePreview! : shapes;
@@ -1946,7 +1929,7 @@ export default function App() {
      endpoint: "/api/studio/combine",
      canAdd: shapes.length > 0,
      // This drawing as it would be saved, for the files to go on top of.
-     base: () => buildSvg(shapes, fills, layers, artboard, { paperSizeId: sizeId, toolName, paperColor, fonts, margins }),
+     base: () => buildSvg(shapes, fills, layers, artboard, { toolName, paperColor, fonts, margins }),
      onCombined: openCombined,
     }}
    />

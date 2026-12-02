@@ -98,6 +98,23 @@ export const PAPER_SIZES: { id: string; name: string; w: number; h: number }[] =
   { id: "24x36", name: "24 × 36 in", w: 609.6, h: 914.4 },
 ];
 
+/**
+ * Which of PAPER_SIZES a width and height in mm are, whichever way round they lie, or "custom" for
+ * none of them. The one answer for all three apps: a size's name is only ever a name for these two
+ * numbers, worked out from them wherever it is wanted, so what a card says and what is drawn on the
+ * canvas cannot disagree (Tom, 2026-12-01). Each app used to keep its own copy of this, and a name
+ * that had come from somewhere else - Studio and Image named the paper after the ARTBOARD - was
+ * taken at its word by Plot's Layout card while the preview drew the width and height.
+ *
+ * Loose by a twentieth of a millimetre, so a size written to a file in inches and read back is still
+ * itself; no two of the list are within a millimetre of each other.
+ */
+export function paperSizeIdOf(w: number, h: number): string {
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.05;
+  const match = PAPER_SIZES.find((p) => (near(p.w, w) && near(p.h, h)) || (near(p.h, w) && near(p.w, h)));
+  return match?.id ?? "custom";
+}
+
 // Carriage step sizes per unit, in that unit.
 export const STEPS = { mm: [1, 10, 50], in: [0.05, 0.5, 2] } as const;
 
