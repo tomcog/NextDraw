@@ -58,12 +58,14 @@ export const listOf = (names: string[]) =>
  * a whole number, a count or a percent - still moves by one. Ten times as far with Shift. A field
  * with no range moves one unit.
  */
-export const arrowStep = (e: { key: string; shiftKey: boolean }, range: { min?: number; max?: number; step?: number } = {}): number | null => {
+// `fine` scales the step for fields where even that is too far a jump (Repeat's moves, scales and
+// turns move a tenth as far); a whole-number count still moves 1.
+export const arrowStep = (e: { key: string; shiftKey: boolean }, range: { min?: number; max?: number; step?: number; fine?: number } = {}): number | null => {
   const sign = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
   if (!sign) return null;
   const span = (range.max ?? NaN) - (range.min ?? NaN);
   const scaled = span > 0 ? Math.min(1, 10 ** Math.floor(Math.log10(span / 50))) : 1;
   const whole = range.step !== undefined && Number.isInteger(range.step) && range.step >= 1;
-  const unit = whole ? 1 : scaled;
+  const unit = whole && range.fine === undefined ? 1 : (whole ? 1 : scaled) * (range.fine ?? 1);
   return Number((sign * unit * (e.shiftKey ? 10 : 1)).toPrecision(6));
 };

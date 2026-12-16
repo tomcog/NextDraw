@@ -50,13 +50,59 @@ export interface StepRepeat {
   turn: number;
 }
 
-export type Repeat = LineRepeat | GridRepeat | RingRepeat | StepRepeat;
+/** How the colors are walked through, copy to copy. */
+export type ColorOrder = "turn" | "bounce" | "random";
+
+/**
+ * Copies in more than one color. A color is a layer - one pen - so each copy is drawn and saved on
+ * the layer of its color, and plotted with that layer's pen. The shape that was drawn is the first
+ * of the shapes and takes its color the same way: the app keeps it on that layer.
+ */
+export interface RepeatColors {
+  /** The layers, in order: ids in Studio, names in the saved drawing. */
+  layers: string[];
+  order: ColorOrder;
+  /** How many shapes in a row share a color before the next one comes. */
+  every: number;
+  /** For random: the same seed gives the same colors again. */
+  seed: number;
+  /** In the saved drawing only: each color's ink, to make its layer again if the file has none. */
+  inks?: string[];
+}
+
+type RepeatLayout = LineRepeat | GridRepeat | RingRepeat | StepRepeat;
+
+export type Repeat = RepeatLayout & {
+  colors?: RepeatColors;
+  /** The numbers each of the other kinds had when last left, so switching back finds them again. */
+  kept?: Partial<Record<RepeatKind, RepeatLayout>>;
+};
+
+/** The repeat's own layout: its kind and numbers, without colors or what the other kinds kept. */
+function layoutOf(r: Repeat): RepeatLayout {
+  const { colors: _c, kept: _k, ...layout } = r;
+  return layout as RepeatLayout;
+}
+
+/**
+ * The repeat as another kind: the numbers that kind had when last left - or a fresh start sized to
+ * the shape - with the colors carried over and this kind's numbers kept for coming back to.
+ */
+export function switchRepeat(r: Repeat, kind: RepeatKind, s: Shape): Repeat {
+  if (r.kind === kind) return r;
+  const kept = { ...r.kept, [r.kind]: layoutOf(r) };
+  const next = kept[kind] ?? defaultRepeat(kind, s);
+  delete kept[kind];
+  return { ...layoutOf(next as Repeat), ...(r.colors ? { colors: r.colors } : {}), kept };
+}
 
 /**
  * One copy's place: how far it is moved, how far it is turned about its own middle, and how much it is
  * scaled about its middle - absent, it is the shape's own size.
  */
 export interface Placement {
+  /** Which shape of the repeat this is: 0 is the one that was drawn, the copies count on from 1. */
+  n?: number;
   dx: number;
   dy: number;
   deg: number;
@@ -79,26 +125,27 @@ export function defaultRepeat(kind: RepeatKind, s: Shape): Repeat {
   return { kind: "ring", count: 6, radius: Number((Math.max(w, h) * 1.5).toFixed(3)), facing: true };
 }
 
-export const REPEAT_FIELDS: Record<RepeatKind, { key: string; label: string; min: number; max: number; step: number; unit?: string }[]> = {
+// `count`: how many, which arrow keys move a whole one at a time; the rest move by tenths (see the card).
+export const REPEAT_FIELDS: Record<RepeatKind, { key: string; label: string; min: number; max: number; step: number; unit?: string; count?: true }[]> = {
   line: [
-    { key: "count", label: "Shapes", min: 1, max: 500, step: 1 },
+    { key: "count", label: "Shapes", min: 1, max: 500, step: 1, count: true },
     { key: "step", label: "Step", min: 0, max: 50, step: 0.1, unit: "in" },
     { key: "angle", label: "Angle", min: -360, max: 360, step: 15, unit: "°" },
   ],
   grid: [
-    { key: "across", label: "Across", min: 1, max: 100, step: 1 },
-    { key: "down", label: "Down", min: 1, max: 100, step: 1 },
+    { key: "across", label: "Across", min: 1, max: 100, step: 1, count: true },
+    { key: "down", label: "Down", min: 1, max: 100, step: 1, count: true },
     { key: "stepX", label: "Step across", min: 0, max: 50, step: 0.1, unit: "in" },
     { key: "stepY", label: "Step down", min: 0, max: 50, step: 0.1, unit: "in" },
   ],
   ring: [
     // "Shapes" rather than "copies": the count takes in the shape that was drawn, not just its copies.
-    { key: "count", label: "Shapes", min: 1, max: 200, step: 1 },
+    { key: "count", label: "Shapes", min: 1, max: 200, step: 1, count: true },
     { key: "radius", label: "Radius", min: 0, max: 50, step: 0.1, unit: "in" },
   ],
   step: [
     // "Copies" here, unlike the others: what is asked is how many times the step is taken.
-    { key: "copies", label: "Copies", min: 0, max: 500, step: 1 },
+    { key: "copies", label: "Copies", min: 0, max: 500, step: 1, count: true },
     { key: "moveX", label: "Move X", min: -50, max: 50, step: 0.1, unit: "in" },
     { key: "moveY", label: "Move Y", min: -50, max: 50, step: 0.1, unit: "in" },
     { key: "scale", label: "Scale", min: 1, max: 1000, step: 5, unit: "%" },
@@ -111,6 +158,13 @@ export const REPEAT_FIELDS: Record<RepeatKind, { key: string; label: string; min
  * that hasn't moved, and everything that draws a shape can draw the list without a special case.
  */
 export function placements(s: Shape): Placement[] {
+  const all = allPlacements(s).map((p, n) => ({ ...p, n }));
+  if (!s.onlyCopies) return all;
+  const keep = new Set(s.onlyCopies);
+  return all.filter((p) => keep.has(p.n));
+}
+
+function allPlacements(s: Shape): Placement[] {
   const r = s.repeat;
   const none: Placement[] = [{ dx: 0, dy: 0, deg: 0 }];
   if (!r) return none;
@@ -163,6 +217,76 @@ export function placements(s: Shape): Placement[] {
   });
 }
 
+/** Which of the colors the shape at `i` takes (0 is the shape that was drawn). */
+export function colorIndex(c: RepeatColors, i: number): number {
+  const count = c.layers.length;
+  if (count < 2) return 0;
+  const run = Math.floor(i / Math.max(1, Math.round(c.every)));
+  if (c.order === "bounce") {
+    const period = 2 * count - 2;
+    const m = run % period;
+    return m < count ? m : period - m;
+  }
+  if (c.order === "random") {
+    // Its own number for each run, from the seed and the run alone, so changing the count of copies
+    // leaves the colors of the ones already there as they were.
+    let t = (Math.imul((c.seed >>> 0) ^ 0x9e3779b9, 0x85ebca6b) + Math.imul(run + 1, 0xc2b2ae35)) >>> 0;
+    t = Math.imul(t ^ (t >>> 16), 0x7feb352d);
+    t = Math.imul(t ^ (t >>> 15), 0x846ca68b);
+    t = (t ^ (t >>> 16)) >>> 0;
+    return t % count;
+  }
+  return run % count;
+}
+
+/**
+ * The layer each shape of a repeat is drawn on, the drawn one first. Without colors, all of them are
+ * on the shape's own; a color whose layer is gone (not in `known`) falls back to it too.
+ */
+export function copyLayers(s: Shape, known?: Set<string>): string[] {
+  const count = allPlacements(s).length;
+  const c = s.repeat?.colors;
+  const live = c ? c.layers.filter((id) => !known || known.has(id)) : [];
+  if (!c || !live.length) return Array(count).fill(s.layerId);
+  const walk = { ...c, layers: live };
+  return Array.from({ length: count }, (_, i) => (i === 0 ? s.layerId : live[colorIndex(walk, i)]));
+}
+
+/** The layer the shape that was drawn belongs on for these colors: the first in their order. */
+export function homeLayer(c: RepeatColors | undefined, fallback: string): string {
+  return c?.layers.length ? c.layers[colorIndex(c, 0)] : fallback;
+}
+
+const viewCache = new WeakMap<Shape, { key: string; views: Shape[] }>();
+
+/**
+ * The shapes as each layer sees them. A shape repeated in colors is there once on every layer that
+ * has some of its copies, with only those copies; everything else is itself. What is written to the
+ * file and drawn on the page per layer - never what is picked, moved or saved in the design block.
+ * The same shape gives back the same views, so a layer that didn't change isn't drawn again.
+ */
+export function layerViews(shapes: Shape[], known: Set<string>): Shape[] {
+  const key = [...known].join(",");
+  return shapes.flatMap((s) => {
+    if (!s.repeat?.colors?.layers.length) return [s];
+    const was = viewCache.get(s);
+    if (was && was.key === key) return was.views;
+    const on = copyLayers(s, known);
+    const by = new Map<string, number[]>();
+    on.forEach((layer, n) => {
+      const list = by.get(layer);
+      if (list) list.push(n);
+      else by.set(layer, [n]);
+    });
+    // A shape's group lives on its own layer; the copies on other layers are written loose.
+    const views = [...by].map(([layerId, onlyCopies]) => ({
+      ...s, layerId, onlyCopies, ...(layerId === s.layerId ? {} : { group: undefined, groupName: undefined }),
+    }));
+    viewCache.set(s, { key, views });
+    return views;
+  });
+}
+
 /** One copy's move, turn and scale, as an SVG transform - nothing at all for a copy that stays put. */
 export function placementAttr(s: Shape, p: Placement): string | undefined {
   const k = p.k ?? 1;
@@ -186,6 +310,27 @@ export function placePoint(c: { x: number; y: number }, p: Placement, pt: { x: n
 
 /** A repeat read back from a saved drawing: only numbers are kept, so check them on the way in. */
 export function repeatFromData(raw: unknown): Repeat | null {
+  const base = repeatShapeFromData(raw);
+  if (!base) return null;
+  // What the other kinds were left at, each checked as a repeat of its own.
+  const rawKept = (raw as { kept?: Record<string, unknown> }).kept;
+  const kept: Partial<Record<RepeatKind, RepeatLayout>> = {};
+  if (rawKept && typeof rawKept === "object") {
+    for (const [kind, value] of Object.entries(rawKept)) {
+      const one = repeatShapeFromData({ ...(value as object), kind });
+      if (one && one.kind !== base.kind) kept[one.kind] = one as RepeatLayout;
+    }
+  }
+  if (Object.keys(kept).length) base.kept = kept;
+  const c = (raw as { colors?: Record<string, unknown> }).colors;
+  if (!c || typeof c !== "object" || !Array.isArray(c.layers)) return base;
+  const order: ColorOrder = c.order === "bounce" || c.order === "random" ? c.order : "turn";
+  const num = (v: unknown, fallback: number) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+  const inks = Array.isArray(c.inks) ? c.inks.map(String) : undefined;
+  return { ...base, colors: { layers: c.layers.map(String), order, every: Math.max(1, num(c.every, 1)), seed: num(c.seed, 1), ...(inks ? { inks } : {}) } };
+}
+
+function repeatShapeFromData(raw: unknown): Repeat | null {
   const d = raw as Record<string, unknown> | null;
   if (!d || typeof d !== "object") return null;
   const n = (key: string, fallback: number) => (Number.isFinite(Number(d[key])) ? Number(d[key]) : fallback);

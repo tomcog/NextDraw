@@ -52,6 +52,14 @@ export interface Shape {
   /** Drawn more than once: in rows and columns, or round a ring. The shape itself is the one you
    *  edit, and every copy follows it. */
   repeat?: Repeat;
+  /** The repeat it had when Duplicate was last unticked: nothing is drawn from it, but ticking
+   *  Duplicate again brings it back as it was. */
+  repeatOff?: Repeat;
+  /**
+   * Only these of the repeat's shapes (0 is the drawn one): set on the views of a shape repeated in
+   * colors, one per layer (layerViews in repeat.ts), and never on a shape that is kept or saved.
+   */
+  onlyCopies?: number[];
   /** Degrees clockwise about the middle of the box. The box itself is never turned: keeping it
    *  square is what lets a shape still be resized, hatched and measured after it's been turned. */
   rotation?: number;

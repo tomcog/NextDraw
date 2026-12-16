@@ -161,10 +161,13 @@
      ends like a pen tip, so they get thinner or thicker as you zoom. Bed.tsx sets the two widths in
      the drawing's own units: --pen-art for the artwork, --pen-in for the simulation's path, which is
      drawn in inches. Pen-up travel stays a hairline: it isn't ink. */
+  /* A repeat's copy scaled down (or up) draws in its own scaled units: --pv-scale on its group says
+     how much, so the line comes out at the pen's width all the same - the pen doesn't shrink. It
+     inherits to everything inside the copy; elsewhere it is 1. */
   .pv-true-width .pv-down path,
   .pv-true-width.pv-artwork:not(.pv-colored) :is(path, rect, circle, ellipse, line, polyline, polygon),
   .pv-true-width.pv-colored .pv-layer :is(path, rect, circle, ellipse, line, polyline, polygon) {
-    stroke-width: var(--pen-art) !important;
+    stroke-width: calc(var(--pen-art) / var(--pv-scale, 1)) !important;
     stroke-linecap: round !important;
     stroke-linejoin: round !important;
     vector-effect: none;
@@ -183,15 +186,15 @@
   .pv-true-width.pv-colored .pv-layer[data-varnish="true"] :is(path, rect, circle, ellipse, line, polyline, polygon) {
     stroke: #eef0f4 !important;
     stroke-opacity: 0.95 !important;
-    stroke-width: calc(var(--pen-art) * 0.45) !important;
-    stroke-dasharray: 0 calc(var(--pen-art) * 0.9) !important;
+    stroke-width: calc(calc(var(--pen-art) / var(--pv-scale, 1)) * 0.45) !important;
+    stroke-dasharray: 0 calc(calc(var(--pen-art) / var(--pv-scale, 1)) * 0.9) !important;
     stroke-linecap: round !important;
     mix-blend-mode: normal;
   }
   /* A second pass - the same lines glittered again, or a cross-hatch - lays its specks between the
      first's, so the preview gets denser with each, as the glitter does. */
-  .pv-true-width.pv-colored .pv-layer[data-varnish="true"] :nth-child(3n + 2) { stroke-dashoffset: calc(var(--pen-art) * 0.3) !important; }
-  .pv-true-width.pv-colored .pv-layer[data-varnish="true"] :nth-child(3n) { stroke-dashoffset: calc(var(--pen-art) * 0.6) !important; }
+  .pv-true-width.pv-colored .pv-layer[data-varnish="true"] :nth-child(3n + 2) { stroke-dashoffset: calc(calc(var(--pen-art) / var(--pv-scale, 1)) * 0.3) !important; }
+  .pv-true-width.pv-colored .pv-layer[data-varnish="true"] :nth-child(3n) { stroke-dashoffset: calc(calc(var(--pen-art) / var(--pv-scale, 1)) * 0.6) !important; }
   /* Glitter catches the light white over dark ink and glints grey on white paper: every other line's
      specks are a darker silver, so the sparkle shows on either. */
   .pv-true-width.pv-colored .pv-layer[data-varnish="true"] :nth-child(2n + 1) { stroke: #b4bac4 !important; }

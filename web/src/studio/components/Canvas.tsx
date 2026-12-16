@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react";
 import {
   allPoints, angleFromCenter, boxAround, boxOf, centerOf, clampToPage, dragHandleTurned, handlePoints, insertPoint, isDegenerate,
   drawnNodes, moveBy, newShapeId, pathRuns, removePoint, scaleInto, turnAround, turnAttr, turnGrip, turnPoint, CURSOR, POINT_HANDLE_LIMIT,
@@ -9,7 +9,7 @@ import { photoMarks, photoOrigin } from "../../shared/lib/drawing/photo";
 import { usePhotoRead } from "../../shared/lib/drawing/usePhotoRead";
 import { pathData } from "../../shared/lib/drawing/path";
 import { curveStrokes, pointsAttr, DEFAULT_CURVE, type CurveKind } from "../../shared/lib/drawing/parametric";
-import { placementAttr, placements } from "../../shared/lib/drawing/repeat";
+import { layerViews, placementAttr, placements } from "../../shared/lib/drawing/repeat";
 import { textRuns, type StrokeFont } from "../../shared/lib/drawing/text";
 import type { Layer } from "../../shared/lib/drawing/shapes";
 import type { Margins } from "../../shared/lib/geometry";
@@ -322,6 +322,9 @@ function shapeElement(s: Shape, key: string, props: Record<string, unknown>, fon
  * Kept apart and memoised so a layer is only drawn again when its own list changes: moving a shape
  * on one layer leaves every other layer's thousands of marks exactly where they were on screen.
  */
+/** The most copies of one repeat that can be grabbed: past that, a press on the shape itself. */
+const COPY_GRIP_LIMIT = 500;
+
 const LayerMarks = memo(function LayerMarks({ shapes, fills, fonts }: { shapes: Shape[]; fills: Fill[]; fonts: Record<string, StrokeFont> }) {
   const byId = new Map(shapes.map((sh) => [sh.id, sh]));
   // A fill on a shape made of several paths is drawn from all of them as one.
@@ -339,7 +342,8 @@ const LayerMarks = memo(function LayerMarks({ shapes, fills, fonts }: { shapes: 
   const copies = (sh: Shape, what: (key: string) => ReactNode) =>
     sh.repeat
       ? placements(sh).map((p, i) => (
-          <g key={`${sh.id}-copy-${i}`} transform={placementAttr(sh, p)}>{what(`${sh.id}-${i}`)}</g>
+          // A scaled copy keeps the pen's width: the ink rules divide it by --pv-scale (index.css).
+          <g key={`${sh.id}-copy-${i}`} transform={placementAttr(sh, p)} style={p.k && p.k !== 1 ? ({ "--pv-scale": String(p.k) } as CSSProperties) : undefined}>{what(`${sh.id}-${i}`)}</g>
         ))
       : what(`${sh.id}-0`);
   return (
@@ -408,15 +412,19 @@ export function Canvas({ bar, artboard, margins, paperColor, shapes, fills, laye
     for (const sh of shapes) if (!carriedIds.has(sh.id)) left.set(sh.layerId, (left.get(sh.layerId) ?? 0) + 1);
     return new Set(carrying!.origins.map((sh) => sh.layerId).filter((id) => !left.get(id)));
   }, [shapes, carriedIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  const layerKey = layers.map((l) => l.id).join(",");
+  const layerIdSet = useMemo(() => new Set(layers.map((l) => l.id)), [layerKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const listsCache = useRef<LayerLists>(new Map());
   const still = useMemo(() => {
-    const kept = carriedIds ? shapes.filter((sh) => !carriedIds.has(sh.id) || carriedWhole!.has(sh.layerId)) : shapes;
-    const lists = listsByLayer(kept, fills, listsCache.current);
+    // A shape repeated in colors is carried apart even with its whole layer: its copies on other layers move too.
+    const kept = carriedIds ? shapes.filter((sh) => !carriedIds.has(sh.id) || (carriedWhole!.has(sh.layerId) && !sh.repeat?.colors)) : shapes;
+    // A shape repeated in colors is drawn on each of its colors' layers, with that color's copies.
+    const lists = listsByLayer(layerViews(kept, layerIdSet), fills, listsCache.current);
     listsCache.current = lists;
     return lists;
-  }, [shapes, fills, carriedIds, carriedWhole]);
+  }, [shapes, fills, carriedIds, carriedWhole, layerIdSet]);
   const carried = useMemo(
-    () => (carrying ? listsByLayer(carrying.origins.filter((sh) => !carriedWhole!.has(sh.layerId)), fills, new Map()) : null),
+    () => (carrying ? listsByLayer(layerViews(carrying.origins.filter((sh) => !carriedWhole!.has(sh.layerId) || sh.repeat?.colors), layerIdSet), fills, new Map()) : null),
     [carriedIds, carriedWhole, fills], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const shift = carrying ? `translate(${carrying.by.x} ${carrying.by.y})` : undefined;
@@ -868,14 +876,35 @@ export function Canvas({ bar, artboard, margins, paperColor, shapes, fills, laye
                 guide or a transparent grip would come out as a stroke the plotter appears to make. */}
             <g className={styles.chrome}>
               {shown.map((sh) => {
-                if (bigLayers.has(sh.layerId)) return null; // picked up with the rest of their layer
                 // Only the targeted layers' shapes can be picked: a press on another layer's goes
-                // through to the artboard, as if it weren't there.
-                if (!targetLayers.has(sh.layerId) || lockedLayers.has(sh.layerId)) return null;
+                // through to the artboard, as if it weren't there. A big layer's are picked up with
+                // the rest of their layer.
+                const grabbable = (layerId: string) => targetLayers.has(layerId) && !lockedLayers.has(layerId) && !bigLayers.has(layerId);
+                // A repeat's copies are grips too, each picking the shape itself - the copies are
+                // most of what you see. Copies in colors are all the one shape, so they can be grabbed
+                // wherever the shape can - or, on their own, where their color's layer is targeted.
+                const copyGrips = sh.repeat
+                  ? layerViews([sh], layerIdSet)
+                    .filter((v) => grabbable(sh.layerId) || grabbable(v.layerId))
+                    .flatMap((v) => placements(v).filter((p) => p.n !== 0))
+                    .slice(0, COPY_GRIP_LIMIT)
+                    .map((p) => (
+                      <g key={`${sh.id}-grab-${p.n}`} transform={placementAttr(sh, p)}>
+                        {element(sh, `${sh.id}-grab-${p.n}`, {
+                          className: styles.grab,
+                          onPointerDown: (e: ReactPointerEvent) => onShapeDown(e, sh),
+                        })}
+                      </g>
+                    ))
+                  : [];
+                if (!grabbable(sh.layerId)) {
+                  return copyGrips.length ? <g key={sh.id} transform={carriedIds?.has(sh.id) ? shift : undefined}>{copyGrips}</g> : null;
+                }
                 // Not in Preview, which shows only what the pen will draw: there the hatch is the shape.
                 const guide = sh.outline === false && !inkSim;
                 return (
                   <g key={sh.id} transform={carriedIds?.has(sh.id) ? shift : undefined}>
+                    {copyGrips}
                     {/* Filled but not outlined: shown thin and dashed, so it reads as a guide rather
                         than as a line the pen will make. You still have to see what the hatch came from. */}
                     {guide && element(sh, `${sh.id}-guide`, { className: styles.guide })}

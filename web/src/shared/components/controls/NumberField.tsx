@@ -13,6 +13,8 @@ interface Props {
   /** Shown inside the field after the value ("°", "mm", "in"), so the label can stay a plain name. */
   unit?: string;
   hideLabel?: boolean; // the label still names the field for screen readers
+  /** Arrow keys move this share of their usual step (see arrowStep): 0.1 for a tenth. */
+  fine?: number;
   onChange: (value: number) => void;
 }
 
@@ -23,7 +25,7 @@ interface Props {
 // committed on blur or Enter, and only then is it clamped; a draft that isn't a number at all leaves
 // the value alone. The arrow keys move it by a step scaled to its range (arrowStep), ten with Shift,
 // and commit as they go, so holding one still walks the value.
-export function NumberField({ label, value, min, max, step, disabled, unit, hideLabel, onChange }: Props) {
+export function NumberField({ label, value, min, max, step, disabled, unit, hideLabel, fine, onChange }: Props) {
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
 
@@ -59,7 +61,7 @@ export function NumberField({ label, value, min, max, step, disabled, unit, hide
       onBlur={(e) => commit(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === "Enter") commit((e.target as HTMLInputElement).value);
-        const by = arrowStep(e, { min, max, step });
+        const by = arrowStep(e, { min, max, step, fine });
         if (by !== null) {
           e.preventDefault();
           const current = Number(draft);

@@ -3,7 +3,7 @@ import { type Margins } from "../geometry";
 import { fillRuns, fillTarget, type Fill } from "./hatch";
 import { curveStrokes, pointsAttr, type Point } from "./parametric";
 import { textRuns, type StrokeFont } from "./text";
-import { placementAttr, placements } from "./repeat";
+import { layerViews, placementAttr, placements, type Repeat } from "./repeat";
 import { hasCurves, parsePath, pathData, type Node } from "./path";
 import { isKnockoutLayer, KNOCKOUT_FILE_LABEL, knockoutCutter, knockoutShapes, type KnockoutCutter } from "./knockout";
 import { boxOf, centerOf, drawnNodes, drawnRuns, groupsOf, pathRuns, pointsBox, turnAttr, turnPoint, type Layer, type Page, type Shape } from "./shapes";
@@ -41,8 +41,12 @@ function allCopies(s: Shape, one: (copy: number) => string): string {
   return placements(s)
     .map((p, i) => {
       const at = placementAttr(s, p);
-      const body = one(i);
-      return at ? `<g transform="${escapeAttr(at)}">${body}</g>` : body;
+      const body = one(p.n ?? i);
+      // A scaled copy is drawn in scaled units, line and all: its stroke is put back to the hairline
+      // every copy has, and --pv-scale tells the apps' ink preview to keep it at the pen's width.
+      const k = p.k ?? 1;
+      const keep = k !== 1 ? ` stroke-width="${num(STROKE_IN / k)}" style="--pv-scale:${Number(k.toFixed(6))}"` : "";
+      return at ? `<g transform="${escapeAttr(at)}"${keep}>${body}</g>` : body;
     })
     .join("\n      ");
 }
@@ -270,12 +274,22 @@ function plotBlock(artboard: Page, opts: SaveOptions): string {
  * skips. The layer still wins when there is one; this is what covers the shapes that have no layer
  * of their own to be named by.
  */
+/** A repeat as the design block keeps it: its colors by layer name, since ids don't outlive the page. */
+function savedRepeat(r: Repeat, nameOf: Map<string, string>, colorOf: Map<string, string>): Repeat {
+  if (!r.colors) return r;
+  const live = r.colors.layers.filter((id) => nameOf.has(id));
+  // Each color's ink too: a layer with nothing on it isn't written, and an unticked repeat's colors
+  // may be just that - so opening the drawing can make the layer again.
+  return { ...r, colors: { ...r.colors, layers: live.map((id) => nameOf.get(id)!), inks: live.map((id) => colorOf.get(id)!) } };
+}
+
 function designBlock(fills: Fill[], shapes: Shape[], layers: Layer[], margins?: Margins): string {
   // Which layer each shape belongs to, by NAME. The SVG layer it sits in says this already, except
   // for the ones on %sources - that layer has to keep the name NextDraw skips, so it can't be the
   // pen's. Names, not Studio's internal ids: the ids mean nothing once the file is reopened, and
   // matching them up by position gets it wrong the moment shapes and layers are in different orders.
   const nameOf = new Map(layers.map((l) => [l.id, l.name]));
+  const colorOf = new Map(layers.map((l) => [l.id, l.color]));
   const curves = shapes.filter((s) => s.curve);
   const photos = shapes.filter((s) => s.kind === "photo" && s.photo);
   const texts = shapes.filter((s) => s.kind === "text");
@@ -300,7 +314,11 @@ function designBlock(fills: Fill[], shapes: Shape[], layers: Layer[], margins?: 
     ...(scaled.length ? { scaled: Object.fromEntries(scaled.map((s) => [s.id, s.scale])) } : {}),
     // How each repeated shape repeats. The copies are all in the file for Plot to draw; this is what
     // lets Studio pick them up again as one shape drawn many times.
-    ...(repeated.length ? { repeats: Object.fromEntries(repeated.map((s) => [s.id, s.repeat])) } : {}),
+    ...(repeated.length ? { repeats: Object.fromEntries(repeated.map((s) => [s.id, savedRepeat(s.repeat!, nameOf, colorOf)])) } : {}),
+    // A repeat put by when Duplicate was unticked, kept for ticking it again.
+    ...(shapes.some((s) => s.repeatOff && !s.repeat)
+      ? { repeatsOff: Object.fromEntries(shapes.filter((s) => s.repeatOff && !s.repeat).map((s) => [s.id, savedRepeat(s.repeatOff!, nameOf, colorOf)])) }
+      : {}),
     // What shapes have been called. Only the ones given a name: the rest are named after what they
     // are, and that is worked out again every time the drawing is opened.
     // The locked layers, by name: kept locked when the drawing is opened again.
@@ -422,9 +440,11 @@ export function buildSvg(
     knocked.push(sh);
     return `<g id="${KNOCKED_PREFIX}${escapeAttr(sh.id)}">${knockedPath(cut)}</g>`;
   };
+  // A shape repeated in colors is written on each of its colors' layers, with the copies of that color.
+  const views = layerViews(shapes, new Set(layers.map((l) => l.id)));
   const body = layers
     .map((layer, i) => {
-      const mine = shapes.filter((sh) => sh.layerId === layer.id);
+      const mine = views.filter((sh) => sh.layerId === layer.id);
       const drawn = mine.filter((sh) => sh.outline !== false);
       const myFills = fills.filter((f) => mine.some((sh) => sh.id === f.shapeId || sh.group === f.shapeId));
       // The knockout itself: kept, never plotted, never cut.
@@ -439,7 +459,8 @@ ${own}
       }
       const inner = [
         withGroups(drawn, shapes, markup),
-        fillMarkup(shapes, myFills, cutter),
+        // Fills are made from the shape as this layer sees it: only the copies in this layer's color.
+        fillMarkup(shapes.map((sh) => mine.find((v) => v.id === sh.id && v.onlyCopies) ?? sh), myFills, cutter),
       ].filter(Boolean).join("\n");
       if (!inner) return "";
       return `  <g inkscape:groupmode="layer" inkscape:label="${escapeAttr(layer.name)}" id="${escapeAttr(ids[i])}"

@@ -7,7 +7,7 @@ import { newFillId, type Fill } from "../../shared/lib/drawing/hatch";
 import type { StrokeFont } from "../../shared/lib/drawing/font";
 import { curveStrokes, type Point } from "../../shared/lib/drawing/parametric";
 import { flattenRun, mapNode, parsePath, refitRun, simplifyRun, type Node } from "../../shared/lib/drawing/path";
-import { placements } from "../../shared/lib/drawing/repeat";
+import { copyLayers, placements } from "../../shared/lib/drawing/repeat";
 import { boxOf, drawnNodes, drawnRuns, newShapeId, outlinePoints, pathRuns, pointsBox, scaleInto, type Shape } from "../../shared/lib/drawing/shapes";
 import { textRuns } from "../../shared/lib/drawing/text";
 import { markNodes, markRuns } from "../../shared/lib/drawing/marks";
@@ -91,8 +91,11 @@ export function flattened(shape: Shape, font: StrokeFont | undefined): Shape[] {
  * gave a copy becomes that copy's own turn, and the shape's own turn stays the setting it was, so
  * all this changes is how many shapes there are and where they sit. The first keeps the shape's id.
  */
-export function bakedCopies(shape: Shape): Shape[] {
+export function bakedCopies(shape: Shape, known?: Set<string>): Shape[] {
   if (!shape.repeat) return [shape];
+  // Repeated in colors, each copy is baked onto its color's layer - out of the shape's group if
+  // that is another layer, since a group lives on one.
+  const on = copyLayers(shape, known);
   // Turning about the middle and then moving is the same as moving and then turning about the
   // middle where it landed, which is why each copy can be its own shape at its own angle.
   const shift = (run: Node[], dx: number, dy: number) =>
@@ -103,6 +106,8 @@ export function bakedCopies(shape: Shape): Shape[] {
       ...shape,
       id: i ? newShapeId() : shape.id,
       repeat: undefined,
+      layerId: on[i] ?? shape.layerId,
+      ...(on[i] && on[i] !== shape.layerId ? { group: undefined, groupName: undefined } : {}),
       rotation: turn || undefined,
       x: shape.x + place.dx, y: shape.y + place.dy,
       x2: shape.x2 + place.dx, y2: shape.y2 + place.dy,

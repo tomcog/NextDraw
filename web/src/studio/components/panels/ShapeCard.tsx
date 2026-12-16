@@ -1,13 +1,15 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Button, ButtonRound, Card, Checkbox, Segment, SegmentedControl, Toolbar } from "@tomcoggia/ui";
-import { ArrowDownLeft, ArrowDownRight, ArrowDownToLine, ArrowUpLeft, ArrowUpRight, Ellipsis, FlameKindling, Grid2x2, Layers2, Orbit, PaintBucket, PaintRoller, Pipette, RotateCw, Scaling, Shell, Spline, SquareStack } from "lucide-react";
+import { ArrowDownLeft, ArrowDownRight, ArrowDownToLine, ArrowUpLeft, ArrowUpRight, Ellipsis, FlameKindling, Grid2x2, Layers2, Minus, Orbit, Plus, Shuffle, PaintBucket, PaintRoller, Pipette, RotateCw, Scaling, Shell, Spline, SquareStack } from "lucide-react";
 import { Section } from "../../../shared/components/controls/Section";
 import { NumberField } from "../../../shared/components/controls/NumberField";
 import controls from "../../../shared/components/controls/controls.module.css";
 import { canFill } from "../../../shared/lib/drawing/hatch";
 import { closingTurns, CURVE_FIELDS, type Corner, type Curve } from "../../../shared/lib/drawing/parametric";
-import { defaultRepeat, placements, REPEAT_FIELDS, type Repeat, type RepeatKind } from "../../../shared/lib/drawing/repeat";
-import { pathRuns, POINT_HANDLE_LIMIT, type Shape } from "../../../shared/lib/drawing/shapes";
+import { defaultRepeat, placements, switchRepeat, REPEAT_FIELDS, type ColorOrder, type Repeat, type RepeatColors, type RepeatKind } from "../../../shared/lib/drawing/repeat";
+import { pathRuns, POINT_HANDLE_LIMIT, type Layer, type Shape } from "../../../shared/lib/drawing/shapes";
+import { PaletteMenu } from "../../../shared/components/controls/PaletteMenu";
+import type { PenColor } from "../../../shared/lib/types";
 import styles from "../../App.module.css";
 import { ToolbarIcons } from "../../../shared/components/ToolbarIcons";
 
@@ -29,7 +31,8 @@ const REPEATS: { kind: RepeatKind; label: string; hint: string; icon: JSX.Elemen
 export const canFlatten = (s: Shape) => !(s.kind === "path" && !s.smooth);
 
 /** Whether the shape card has anything to show for a shape. */
-export const hasShapeCard = (s: Shape) => Boolean(s.curve) || canFill(s) || s.kind === "path";
+// A line has no inside to fill, but turns, scales and repeats like anything else.
+export const hasShapeCard = (s: Shape) => Boolean(s.curve) || canFill(s) || s.kind === "path" || s.kind === "line";
 
 export interface ShapeActions {
   flatten: (id: string) => void;
@@ -42,6 +45,8 @@ export interface ShapeActions {
   /** Set the shape's scale, in percent of the size it was drawn at, about the middle of its box. */
   setScale: (percent: number) => void;
   setRepeat: (repeat: Repeat | undefined) => void;
+  /** A pen for one of the repeat's colors, in place of the one at `at` or added after them (null). */
+  pickRepeatColor: (at: number | null, pen: PenColor) => void;
   bake: (id: string) => void;
   spread: (id: string) => void;
   /** A varnish mask: a point halfway along its longest edge, to drag where it's wanted. */
@@ -67,6 +72,9 @@ interface Props {
   simplifyRefit: boolean;
   onSimplifyRefit: (refit: boolean) => void;
   actions: ShapeActions;
+  /** The drawing's layers and the pen's colors, for coloring a repeat's copies. */
+  layers: Layer[];
+  palette: PenColor[];
   /** A shape on the Varnish layer: only ever filled, so the card is its fill and nothing else. */
   varnish?: boolean;
 }
@@ -75,7 +83,7 @@ interface Props {
  * What the shape itself is made of: the numbers that draw it, and what can be done to it - simplified,
  * hatched, turned, repeated. Named after the shape it is about.
  */
-export function ShapeCard({ shape, title, icon, busy, hasFill, canPaste, panel, onPanel, fillPanel, simplifyMm, onSimplifyMm, simplifyRefit, onSimplifyRefit, actions, varnish }: Props) {
+export function ShapeCard({ shape, title, icon, busy, hasFill, canPaste, panel, onPanel, fillPanel, simplifyMm, onSimplifyMm, simplifyRefit, onSimplifyRefit, actions, layers, palette, varnish }: Props) {
   // On the Varnish layer a shape is a mask the glitter gel fills, or lines it goes over again: its
   // fill is all there is to set. Turning, repeating, simplifying and the rest don't apply - its
   // points are shaped by dragging them on the page.
@@ -326,7 +334,7 @@ export function ShapeCard({ shape, title, icon, busy, hasFill, canPaste, panel, 
               <Checkbox size="md"
                 checked={!!shape.repeat}
                 label="Duplicate"
-                onChange={(e) => actions.setRepeat(e.target.checked ? defaultRepeat("line", shape) : undefined)}
+                onChange={(e) => actions.setRepeat(e.target.checked ? shape.repeatOff ?? defaultRepeat("line", shape) : undefined)}
               />
               {shape.repeat && (
                 <div className={styles.toolRow} role="group" aria-label="How this shape repeats">
@@ -341,7 +349,7 @@ export function ShapeCard({ shape, title, icon, busy, hasFill, canPaste, panel, 
                         aria-label={r.label}
                         aria-pressed={on}
                         title={r.hint}
-                        onClick={() => actions.setRepeat(defaultRepeat(r.kind, shape))}
+                        onClick={() => actions.setRepeat(switchRepeat(shape.repeat!, r.kind, shape))}
                       />
                     );
                   })}
@@ -373,6 +381,9 @@ export function ShapeCard({ shape, title, icon, busy, hasFill, canPaste, panel, 
                       max={f.max}
                       step={f.step}
                       unit={f.unit}
+                      // A tenth of the usual arrow step: a whole inch, degree or percent a press was
+                      // too far a jump between copies. Counts still go up one at a time.
+                      fine={f.count ? undefined : 0.1}
                       value={Number((shape.repeat as unknown as Record<string, number>)[f.key])}
                       onChange={(v) => actions.setRepeat({ ...(shape.repeat as Repeat), [f.key]: v } as Repeat)}
                     />
@@ -386,10 +397,124 @@ export function ShapeCard({ shape, title, icon, busy, hasFill, canPaste, panel, 
                   onChange={(e) => actions.setRepeat({ ...(shape.repeat as Repeat), facing: e.target.checked } as Repeat)}
                 />
               )}
+              {shape.repeat && (
+                <RepeatColorsSection shape={shape} repeat={shape.repeat} layers={layers} palette={palette} busy={busy} actions={actions} />
+              )}
             </>
           )}
         </Section>
       </div>
     </Card>
+  );
+}
+
+const ORDERS: { order: ColorOrder; label: string; hint: string }[] = [
+  { order: "turn", label: "In turn", hint: "The colors one after another, then round again from the first" },
+  { order: "bounce", label: "Back and forth", hint: "The colors one after another, then back the other way, and so on" },
+  { order: "random", label: "Random", hint: "Any of the colors each time, picked at random - Randomizer for another pick" },
+];
+
+const newSeed = () => Math.floor(Math.random() * 2 ** 31);
+
+/**
+ * A repeat's colors: the copies take the pens in this list as the order says, so many shapes to a
+ * color at a time. Each color is a layer - the pen's own, made if the drawing hasn't one - which is
+ * where its copies are drawn and plotted. The shape that was drawn is the first of them.
+ */
+function RepeatColorsSection({ shape, repeat, layers, palette, busy, actions }: { shape: Shape; repeat: Repeat; layers: Layer[]; palette: PenColor[]; busy: boolean; actions: ShapeActions }) {
+  const [menu, setMenu] = useState<{ at: number | null; anchor: HTMLElement } | null>(null);
+  const colors = repeat.colors;
+  const set = (patch: Partial<RepeatColors> | null) =>
+    actions.setRepeat({ ...repeat, colors: patch === null ? undefined : { ...colors!, ...patch } } as Repeat);
+  const byId = new Map(layers.map((l) => [l.id, l]));
+  const shown = colors?.layers.filter((id) => byId.has(id)) ?? [];
+  return (
+    <>
+      <Checkbox size="md"
+        checked={!!colors}
+        label="Colors"
+        title="Give the copies different colors, each plotted on its own color's layer"
+        onChange={(e) => (e.target.checked
+          ? actions.setRepeat({ ...repeat, colors: { layers: [shape.layerId], order: "turn", every: 1, seed: newSeed() } })
+          : set(null))}
+      />
+      {colors && (
+        <>
+          <div className={controls.paperColors} role="group" aria-label="The copies' colors, in order">
+            {colors.layers.map((id, i) => {
+              const layer = byId.get(id);
+              if (!layer) return null; // its layer was deleted: the copies go on the shape's own
+              return (
+                <button
+                  key={`${id}-${i}`}
+                  type="button"
+                  className={controls.paperSwatch}
+                  style={{ background: layer.color }}
+                  aria-label={`Color ${i + 1}: ${layer.name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menu?.at === i}
+                  title={`${layer.name} - give this layer another pen`}
+                  disabled={busy}
+                  onClick={(e) => setMenu({ at: i, anchor: e.currentTarget })}
+                />
+              );
+            })}
+            <button
+              type="button"
+              className={controls.paperSwatch}
+              data-custom
+              aria-label="Add a color"
+              aria-haspopup="menu"
+              aria-expanded={menu?.at === null}
+              title="Add a color after these"
+              disabled={busy}
+              onClick={(e) => setMenu({ at: null, anchor: e.currentTarget })}
+            >
+              <Plus aria-hidden />
+            </button>
+            {shown.length > 1 && (
+              <ButtonRound
+                size="sm"
+                icon={<Minus />}
+                aria-label="Take out the last color"
+                title="Take out the last color"
+                disabled={busy}
+                onClick={() => set({ layers: colors.layers.slice(0, colors.layers.lastIndexOf(shown[shown.length - 1])) })}
+              />
+            )}
+          </div>
+          <SegmentedControl size="sm" variant="dark" aria-label="The order the colors go in">
+            {ORDERS.map((o) => (
+              <Segment key={o.order} selected={colors.order === o.order} title={o.hint} onClick={() => set({ order: o.order })}>{o.label}</Segment>
+            ))}
+          </SegmentedControl>
+          <NumberField
+            label="Shapes per color"
+            min={1}
+            max={500}
+            step={1}
+            value={colors.every}
+            onChange={(v) => set({ every: Math.max(1, Math.round(v)) })}
+          />
+          {colors.order === "random" && (
+            <Button size="sm" variant="secondary" icon={<Shuffle />} title="Pick the colors again at random" onClick={() => set({ seed: newSeed() })}>
+              Randomizer
+            </Button>
+          )}
+          {menu && (
+            <PaletteMenu
+              anchor={menu.anchor}
+              palette={palette}
+              current={menu.at === null ? null : byId.get(colors.layers[menu.at])?.color ?? null}
+              onPick={(pen) => {
+                actions.pickRepeatColor(menu.at, pen);
+                setMenu(null);
+              }}
+              onClose={() => setMenu(null)}
+            />
+          )}
+        </>
+      )}
+    </>
   );
 }

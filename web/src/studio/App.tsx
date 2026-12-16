@@ -34,7 +34,7 @@ import { canFill, newFillId, shapeAsOne, type Fill } from "../shared/lib/drawing
 import { type Curve, type Point } from "../shared/lib/drawing/parametric";
 import { fontNames, loadFont, type StrokeFont } from "../shared/lib/drawing/font";
 import { fitText } from "../shared/lib/drawing/text";
-import { type Repeat } from "../shared/lib/drawing/repeat";
+import { homeLayer, type Repeat } from "../shared/lib/drawing/repeat";
 import { parseDrawing } from "../shared/lib/drawing/parse";
 import { PLATE_OFF, inkAtOf, inkSetOf, onePlate } from "../shared/lib/drawing/photo";
 import { useHistory } from "../shared/lib/useHistory";
@@ -1175,7 +1175,7 @@ export default function App() {
  /** Bake a shape's copies into shapes of their own (see bakedCopies), each with the fills it had. */
  const bakeRepeat = (id: string) => {
   const shape = shapes.find((s) => s.id === id);
-  const made = shape ? bakedCopies(shape) : [];
+  const made = shape ? bakedCopies(shape, new Set(layers.map((l) => l.id))) : [];
   if (made.length < 2) return; // one copy is the shape itself: nothing to hand out
   record();
   setShapes((list) => list.flatMap((s) => (s.id === id ? made : [s])));
@@ -1349,7 +1349,56 @@ export default function App() {
  const setRepeat = (repeat: Repeat | undefined) => {
   if (!chosen) return;
   record();
-  setShapes((list) => list.map((s) => (s.id === chosen.id ? { ...s, repeat } : s)));
+  // In colors, the shape that was drawn is the first of them, so it sits on the first color's layer
+  // (unless it is part of a shape, which lives on one layer: then it stays, and the copies go round).
+  const known = new Set(layers.map((l) => l.id));
+  const live = repeat?.colors ? { ...repeat.colors, layers: repeat.colors.layers.filter((id) => known.has(id)) } : undefined;
+  setShapes((list) => list.map((s) => (s.id === chosen.id
+   // Unticked, the repeat is put by rather than thrown away; ticked again, the card brings it back.
+   ? { ...s, repeat, repeatOff: repeat ? undefined : s.repeat ?? s.repeatOff, ...(live?.layers.length && !s.group ? { layerId: homeLayer(live, s.layerId) } : {}) }
+   : s)));
+ };
+
+ /**
+  * A layer given another pen. The name travels with the colour: Plot colours a layer from the pen its
+  * name matches. The layer becomes the pen's name, with the label it had kept after it - "Black - Crop
+  * marks" in Red is "Red - Crop marks" - and nothing else: no number in front, which plotting order
+  * doesn't need, and no old name that wasn't a pen and a label: "13-date" in Turquoise is "Turquoise".
+  * A second layer in the same pen and label is "Turquoise 2", which still matches the pen.
+  */
+ const recolorLayer = (id: string, pen: PenColor) => {
+  const was = splitLayerName(layers.find((l) => l.id === id)?.name ?? "", palette);
+  const wanted = joinLayerName(pen.name, was.pen ? was.label.trim() : "");
+  patchLayer(id, { name: uniqueName(wanted, layers.filter((l) => l.id !== id).map((l) => l.name)), color: pen.color });
+ };
+
+ /**
+  * A pen for one of the chosen shape's repeat colors. Changing one (`at`) gives that color's layer the
+  * new pen, as its color dot in the Layers card would - the copies stay on it, and so does anything
+  * else drawn there. Adding one (`at` null) puts the copies of that color on the layer named after the
+  * pen if there is one, otherwise on a new layer in that pen.
+  */
+ const pickRepeatColor = (at: number | null, pen: PenColor) => {
+  if (!chosen?.repeat?.colors) return;
+  if (at !== null) {
+   const id = chosen.repeat.colors.layers[at];
+   if (id && layers.some((l) => l.id === id)) {
+    recolorLayer(id, pen);
+    return;
+   }
+  }
+  const found = layers.find((l) => l.name === pen.name && !isKnockoutLayer(l.name));
+  const layer: Layer = found ?? { id: newLayerId(), name: uniqueName(pen.name, layers.map((l) => l.name)), color: pen.color };
+  const was = chosen.repeat.colors.layers;
+  const next = at === null ? [...was, layer.id] : was.map((id, i) => (i === at ? layer.id : id));
+  const colors = { ...chosen.repeat.colors, layers: next };
+  record();
+  if (!found) setLayers((list) => [...list, layer]);
+  const known = new Set([...layers.map((l) => l.id), layer.id]);
+  const live = { ...colors, layers: next.filter((id) => known.has(id)) };
+  setShapes((list) => list.map((s) => (s.id === chosen.id
+   ? { ...s, repeat: { ...s.repeat!, colors }, ...(s.group ? {} : { layerId: homeLayer(live, s.layerId) }) }
+   : s)));
  };
 
  /** Change one of the chosen curve's numbers. The shape is redrawn from them as they change. */
@@ -1940,14 +1989,7 @@ export default function App() {
      palette={palette}
      current={layers.find((l) => l.id === colorMenu.id)?.color ?? null}
      onPick={(pen) => {
-      // The name travels with the colour: Plot colours a layer from the pen its name matches. The
-      // layer becomes the pen's name, with the label it had kept after it - "Black - Crop marks" in
-      // Red is "Red - Crop marks" - and nothing else: no number in front, which plotting order doesn't
-      // need, and no old name that wasn't a pen and a label: "13-date" in Turquoise is "Turquoise". A
-      // second layer in the same pen and label is "Turquoise 2", which still matches the pen.
-      const was = splitLayerName(layers.find((l) => l.id === colorMenu.id)?.name ?? "", palette);
-      const wanted = joinLayerName(pen.name, was.pen ? was.label.trim() : "");
-      patchLayer(colorMenu.id, { name: uniqueName(wanted, layers.filter((l) => l.id !== colorMenu.id).map((l) => l.name)), color: pen.color });
+      recolorLayer(colorMenu.id, pen);
       setColorMenu(null);
      }}
      onCustom={() => pickCustomColor(colorMenu.id, colorMenu.anchor)}
@@ -2415,6 +2457,8 @@ export default function App() {
        onPanel={showPanel}
        fillPanel={fillPanel}
        varnish={isVarnishLayer(layers.find((l) => l.id === chosen.layerId)?.name ?? "")}
+       layers={layers}
+       palette={palette}
        simplifyMm={simplifyMm}
        onSimplifyMm={setSimplifyMm}
        simplifyRefit={simplifyRefit}
@@ -2429,6 +2473,7 @@ export default function App() {
         setRotation,
         setScale,
         setRepeat,
+        pickRepeatColor,
         addPoint: () => {
          record();
          setShapes((list) => list.map((sh) => (sh.id === chosen.id ? addPointOnLongest(sh) : sh)));

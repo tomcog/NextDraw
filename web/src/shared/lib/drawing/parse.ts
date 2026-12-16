@@ -3,7 +3,7 @@ import { newFillId, type Fill } from "./hatch";
 import { curveFromData } from "./parametric";
 import { flattenRun, mapNode, parsePath, type Node } from "./path";
 import { apply, axisAligned, multiply, parseTransform, IDENTITY, type Matrix } from "./transform";
-import { repeatFromData } from "./repeat";
+import { repeatFromData, type RepeatColors } from "./repeat";
 import { newGroupId, newLayerId, newShapeId, pointsBox, type Layer, type Page, type Shape } from "./shapes";
 import { FILL_GROUP_PREFIX, GROUP_PREFIX, KNOCKED_GROUP_SUFFIX, KNOCKED_LAYER, KNOCKED_PREFIX, PHOTO_GROUP_PREFIX, SOURCE_GROUP_SUFFIX } from "./svg";
 import { KNOCKOUT, KNOCKOUT_FILE_LABEL } from "./knockout";
@@ -183,7 +183,7 @@ export function parseDrawing(text: string): Opened {
   const designEl = svg.getElementsByTagName("nds:design")[0] ?? svg.querySelector("design");
   let design: {
     fills?: unknown; on?: Record<string, string>; curves?: unknown; photos?: unknown;
-    turned?: Record<string, unknown>; scaled?: Record<string, unknown>; repeats?: Record<string, unknown>; smoothed?: Record<string, unknown>;
+    turned?: Record<string, unknown>; scaled?: Record<string, unknown>; repeats?: Record<string, unknown>; repeatsOff?: Record<string, unknown>; smoothed?: Record<string, unknown>;
     names?: Record<string, unknown>; locked?: unknown; margins?: unknown;
     texts?: Record<string, { text?: unknown; font?: unknown; box?: unknown; tracking?: unknown; leading?: unknown }>;
   } = {};
@@ -604,10 +604,30 @@ export function parseDrawing(text: string): Opened {
     shapes.push({ id, layerId: "", kind: "photo", photo: moved && photo.fit ? { ...photo, fit: undefined } : photo, ...placedBox(el, box) });
   }
 
+  // A repeat's colors are kept by layer name: back to the layers they name. One the file has no layer
+  // for - empty, so not written - is made again from its ink, at the top; without an ink it's left out.
+  const colorLayers = (c: RepeatColors): RepeatColors => {
+    const ids = c.layers.flatMap((name, i) => {
+      const found = layers.find((l) => l.name === name);
+      if (found) return [found.id];
+      const ink = c.inks?.[i];
+      if (!ink || !/^#[0-9a-f]{3,8}$/i.test(ink)) return [];
+      const made = { id: newLayerId(), name, color: ink };
+      layers.push(made);
+      return [made.id];
+    });
+    const { inks: _inks, ...rest } = c;
+    return { ...rest, layers: ids };
+  };
+
   // How each repeated shape repeats, put back on the one shape its copies were drawn from.
   for (const s of shapes) {
     const repeat = repeatFromData(design.repeats?.[s.id]);
+    if (repeat?.colors) repeat.colors = colorLayers(repeat.colors);
     if (repeat) s.repeat = repeat;
+    const off = repeat ? null : repeatFromData(design.repeatsOff?.[s.id]);
+    if (off?.colors) off.colors = colorLayers(off.colors);
+    if (off) s.repeatOff = off;
   }
 
   // What each shape has been called, for the ones that were given a name.
