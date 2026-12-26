@@ -376,10 +376,9 @@ export default function App() {
     return [printTarget.id, ...layerViews.filter((l) => linked.has(l.id) && !l.hidden).map((l) => l.id)];
   }, [printTarget, linksOf, layerViews]);
   const plotLayerIds = plotLayerId ? printIds : null;
-  // The number the Layers card shows against a layer: the list runs bottom-last, and layer by layer the
-  // hidden ones leave it, so the number is read off the same rows rather than off the drawing.
-  const layerNumber = (id: string) =>
-    [...layerViews].reverse().filter((l) => layerMode === "preview" || !l.hidden).findIndex((l) => l.id === id) + 1;
+  // The number the Layers card shows against a layer: its place in the plot order, 1 going down first,
+  // counted over every layer, hidden ones too.
+  const layerNumber = (id: string) => layerViews.findIndex((l) => l.id === id) + 1;
   // Whole drawing ("preview" in code): arrange the drawing - every shown layer in its color, show/hide and reorder layers.
   // Layer by layer ("work" in code): only the layer chosen to print is drawn; layers hidden in the whole drawing leave the list.
   // Drawings always open showing the whole drawing.
