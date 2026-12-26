@@ -17,6 +17,8 @@ import { useHistory } from "../shared/lib/useHistory";
 import { Header } from "./components/Header";
 import { Bed, type Zoom } from "../shared/components/Bed";
 import { PaletteEditor } from "./components/PaletteEditor";
+import { PickTools, type PickTool } from "./components/PickTools";
+import { strokesOfArtwork } from "./lib/pickPaths";
 import { HistoryToolbar, SetupToolbar, type View } from "../shared/components/PreviewToolbar";
 import { ThemeToggle } from "../shared/components/ThemeToggle";
 import { CalibrationSection } from "./components/controls/CalibrationSection";
@@ -400,10 +402,34 @@ export default function App() {
   const [artPreview, setArtPreview] = useState<Preview | null>(null);
   const [simPreview, setSimPreview] = useState<Preview | null>(null);
   const layered = (drawingLayers?.length ?? 0) > 1;
-  const preview = layered && layerMode === "preview" ? artPreview : simPreview ?? artPreview;
+  /**
+   * Pick paths (pickPaths.ts): the paths picked on the preview are all the next plot draws. Offered
+   * where it's clear which layer is being plotted: layer by layer with one chosen, or a drawing with
+   * only one. The pick is this page's alone, never saved, and belongs to the lines it was made on -
+   * `scope` is their key from the server and the layers going down, so another drawing, an edit,
+   * another hatch spacing or another layer leaves it behind.
+   */
+  const [pickTool, setPickTool] = useState<PickTool | null>(null);
+  const [strokeKey, setStrokeKey] = useState<string | null>(null);
+  const [pick, setPick] = useState<{ scope: string; paths: string[] }>({ scope: "", paths: [] });
+  const pickLayers = plotLayerIds ?? (layerViews.length ? plottableLayers.filter((l) => !l.hidden).map((l) => l.id) : null);
+  const canPick = Boolean(strokeKey && artPreview) && !needsLayerChoice && !nothingShown
+    && (plottableLayers.length <= 1 || layerMode === "work");
+  const pickScope = canPick && pickTool ? `${strokeKey}|${pickLayers?.join("|") ?? ""}` : "";
+  const picked = useMemo(() => (pickScope && pick.scope === pickScope ? pick.paths : []), [pick, pickScope]);
+  // Left behind for good, too: coming back to the layer doesn't bring an old pick with it.
+  useEffect(() => setPick((was) => (was.paths.length && was.scope !== pickScope ? { scope: "", paths: [] } : was)), [pickScope]);
+  const onlyPaths = picked.length ? { key: strokeKey!, paths: picked.map(Number) } : null;
+  const pickStrokes = useMemo(
+    () => (pickScope && artPreview ? strokesOfArtwork(artPreview.node, artPreview.widthIn, artPreview.heightIn, pickLayers) : []),
+    [pickScope, artPreview], // eslint-disable-line react-hooks/exhaustive-deps -- the scope names the layers
+  );
+  // While picking, the drawing itself: the simulation's pen paths are joined and in plotting order.
+  const preview = pickScope || (layered && layerMode === "preview") ? artPreview : simPreview ?? artPreview;
   const setPreview = (p: Preview | null) => {
     setArtPreview(p);
     setSimPreview(p);
+    setStrokeKey(null);
   };
   const [placement, setPlacementState] = useState<Placement>({ x: 0, y: 0 });
   const [scale, setScaleState] = useState(100); // percent; per drawing, 100 for every new file
@@ -507,7 +533,7 @@ export default function App() {
   useEffect(() => save(STORAGE.zoom, zoomChoice), [zoomChoice]);
 
   // Refs let the polling loop see current values without restarting.
-  const refs = useRef({ fileName, status, lastAction, settings, scale, presets, plotLayerIds, rotation, hatchSpacing, plotExtras: {} as Record<string, unknown>, readRequested: false, plotSettings: settings, skipTiny: null as number | null, dropPaths: null as DropPaths | null, activePreset, opened: undefined as string | null | undefined, edited: undefined as string | null | undefined,
+  const refs = useRef({ fileName, status, lastAction, settings, scale, presets, plotLayerIds, rotation, hatchSpacing, plotExtras: {} as Record<string, unknown>, readRequested: false, plotSettings: settings, skipTiny: null as number | null, dropPaths: null as DropPaths | null, onlyPaths: null as { key: string; paths: number[] } | null, activePreset, opened: undefined as string | null | undefined, edited: undefined as string | null | undefined,
     // Following the other open pages: the last shared-settings version and drawing save this page has
     // taken up, and whether it has changes of its own not yet sent.
     settingsVersion: undefined as string | null | undefined, settingsUnsent: false,
@@ -522,6 +548,7 @@ export default function App() {
 
   refs.current.skipTiny = skipTiny;
   refs.current.dropPaths = dropSent;
+  refs.current.onlyPaths = onlyPaths;
   refs.current.plotLayerIds = plotLayerIds;
   refs.current.presets = presets;
   refs.current.activePreset = activePreset;
@@ -1176,10 +1203,11 @@ export default function App() {
     if (key !== artworkKey.current) {
       artworkKey.current = key;
       setSimPreview(null); // its pen paths are for the old size or turn
-      postJSON<{ svg: string; layers: Layer[]; warnings: string[]; page_pad_mm?: [number, number]; dropped_paths?: number; counted_paths?: number }>("/api/artwork", { ...refs.current.plotSettings, scale: sentScale, rotation: sentRotation, hatch_spacing: sentHatch, drop_paths: sentDrop, ...sentExtras })
+      postJSON<{ svg: string; layers: Layer[]; warnings: string[]; page_pad_mm?: [number, number]; dropped_paths?: number; counted_paths?: number; stroke_key?: string | null }>("/api/artwork", { ...refs.current.plotSettings, scale: sentScale, rotation: sentRotation, hatch_spacing: sentHatch, drop_paths: sentDrop, ...sentExtras })
         .then((art) => {
           if (key !== artworkKey.current) return; // a newer size or turn was asked for
           setArtPreview(parsePreview(art.svg));
+          setStrokeKey(art.stroke_key ?? null); // none from a server older than this page: no picking
           setDropCounts(sentDrop ? { dropped: art.dropped_paths ?? 0, counted: art.counted_paths ?? 0 } : null);
           setDrawingLayers(art.layers);
           setPadMm(padOf(art.page_pad_mm));
@@ -1196,10 +1224,11 @@ export default function App() {
     setUpdating(true);
 
     const timer = window.setTimeout(async () => {
+      const sentOnly = refs.current.onlyPaths;
       try {
         const result = await postJSON<Estimate>("/api/estimate", {
           ...refs.current.plotSettings, scale: sentScale, layers: refs.current.plotLayerIds, rotation: sentRotation, hatch_spacing: sentHatch,
-          skip_tiny: refs.current.skipTiny, drop_paths: sentDrop, ...sentExtras,
+          skip_tiny: refs.current.skipTiny, drop_paths: sentDrop, ...(sentOnly ? { only_paths: sentOnly } : {}), ...sentExtras,
         });
         if (seq !== estimateSeq.current || result.superseded) return; // a newer estimate is on its way
         estimatedSeq.current = seq;
@@ -1212,13 +1241,15 @@ export default function App() {
       } catch (err) {
         if (seq === estimateSeq.current) {
           setUpdating(false);
-          setLocalMessage({ text: (err as Error).message, tone: "error" });
+          // With paths picked, the drawing may only have moved on: its new artwork drops the pick and
+          // the estimate is asked for again.
+          if (!sentOnly) setLocalMessage({ text: (err as Error).message, tone: "error" });
         }
       }
     }, 450);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileName, drawingVersion, simulate ? estimateKey : "", scale, simulate ? plotLayerIds?.join("|") : "", rotation, simulate, JSON.stringify(hatchSpacing), skipTiny, JSON.stringify(dropSent), JSON.stringify(plotExtras)]);
+  }, [fileName, drawingVersion, simulate ? estimateKey : "", scale, simulate ? plotLayerIds?.join("|") : "", rotation, simulate, JSON.stringify(hatchSpacing), skipTiny, JSON.stringify(dropSent), JSON.stringify(plotExtras), simulate ? picked : null]);
 
   /* ---------- Actions ---------- */
 
@@ -1408,6 +1439,20 @@ export default function App() {
   useEffect(() => {
     if (busy) setConfirmation(null);
   }, [busy]);
+  // Nor does one asked about other paths than the ones now picked still stand.
+  useEffect(() => setConfirmation(null), [picked]);
+
+  // Escape clears the pick, and with nothing picked puts the tool away.
+  useEffect(() => {
+    if (!pickScope || busy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || (e.target as Element | null)?.closest?.("input, textarea, select, dialog, [role=dialog], [role=menu]")) return;
+      if (picked.length) setPick({ scope: "", paths: [] });
+      else setPickTool(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pickScope, busy, picked]);
 
   const startPlot = () => {
     if (!onBed) return;
@@ -1427,7 +1472,9 @@ export default function App() {
     setLastAction("plot");
     setLocalMessage(null);
     try {
-      await postJSON("/api/plot", { ...settingsFor(plotLayerId), tool: active?.name, start_x: placement.x - padMm.x, start_y: placement.y - padMm.y, tip_offset_x: tipOffsetFor(plotLayerId), tip_offset_y: tipOffsetYFor(plotLayerId), scale, layers: plotLayerIds, rotation, hatch_spacing: hatchSpacing, skip_tiny: skipTiny, drop_paths: dropSent, ...plotExtras });
+      // Picked paths have a request of their own: a server that doesn't know them refuses it, where it
+      // would take them off a plain one and plot the whole layer.
+      await postJSON(onlyPaths ? "/api/plot-picked" : "/api/plot", { ...(onlyPaths ? { only_paths: onlyPaths } : {}), ...settingsFor(plotLayerId), tool: active?.name, start_x: placement.x - padMm.x, start_y: placement.y - padMm.y, tip_offset_x: tipOffsetFor(plotLayerId), tip_offset_y: tipOffsetYFor(plotLayerId), scale, layers: plotLayerIds, rotation, hatch_spacing: hatchSpacing, skip_tiny: skipTiny, drop_paths: dropSent, ...plotExtras });
       setStatus((s) => (s ? { ...s, state: "preparing", message: "", started: false } : s));
     } catch (err) {
       setLocalMessage({ text: (err as Error).message, tone: "error" });
@@ -1960,7 +2007,7 @@ export default function App() {
   );
   // The Plot button's, and the chosen layer's own button's in the Layers card, Layer by layer.
   const canPlot = !busy && Boolean(fileName) && Boolean(preview) && onBed && plotterReady && !needsLayerChoice && !nothingShown;
-  const plotLabel = !plotterReady ? "No plotter connected" : nothingShown ? "Show a layer to plot" : needsLayerChoice ? "Choose a layer to plot" : printTarget && plotLayerId ? `Plot ${layerNumber(printTarget.id)} · ${printTarget.name}${printIds.length > 1 ? ` · ${printIds.length} layers` : ""}` : "Plot";
+  const plotLabel = !plotterReady ? "No plotter connected" : nothingShown ? "Show a layer to plot" : needsLayerChoice ? "Choose a layer to plot" : picked.length ? `Plot ${picked.length.toLocaleString()} ${picked.length === 1 ? "path" : "paths"}` : printTarget && plotLayerId ? `Plot ${layerNumber(printTarget.id)} · ${printTarget.name}${printIds.length > 1 ? ` · ${printIds.length} layers` : ""}` : "Plot";
 
   return (
     <div className={styles.app}>
@@ -2073,6 +2120,7 @@ export default function App() {
               outline={view === "outline"}
               draggingFile={draggingFile}
               canDrag={!busy}
+              pick={pickScope ? { lasso: pickTool === "lasso", disabled: busy, strokes: pickStrokes, picked, onPick: (paths) => setPick({ scope: pickScope, paths }) } : null}
               onOpenBrowser={openBrowser}
               layerLooks={layerLooks}
               layerOrder={layerOrder}
@@ -2093,6 +2141,17 @@ export default function App() {
               // The same bar as Studio's, over the same bed: how the drawing is drawn and how close
               // the view sits, and while a plot has paths to show, how far it has got.
               bar={{
+                extras: fileName ? (
+                  <PickTools
+                    tool={pickScope ? pickTool : null}
+                    onTool={(tool) => {
+                      setPickTool(tool);
+                      if (!tool) setPick({ scope: "", paths: [] });
+                    }}
+                    disabled={busy || !canPick || view === "progress"}
+                    why={view === "progress" ? "not while the plot's progress is shown" : canPick ? undefined : strokeKey ? "choose a layer in Layer by layer first" : "restart NextDraw first"}
+                  />
+                ) : undefined,
                 view,
                 onView: setView,
                 canProgress: status?.plot_paths ? true : undefined,

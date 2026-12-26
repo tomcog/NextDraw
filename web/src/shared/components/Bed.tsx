@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import styles from "./Bed.module.css";
 import { inkLayer, VARNISH_LINE_MM } from "../lib/ink";
@@ -8,6 +8,8 @@ import type { PreviewToolbarProps } from "./PreviewToolbar";
 import { MM, UNITS } from "../lib/constants";
 import { maxPlacement, minPlacement, type Footprint } from "../lib/geometry";
 import type { Preview } from "../lib/preview";
+import type { Point } from "../lib/drawing/parametric";
+import { pickedBy, type PickStroke } from "../lib/drawing/strokes";
 import { showProgress, type PlotPaths } from "../lib/progressPaths";
 import type { Carriage, Placement, PlotterModel, Settings } from "../lib/types";
 
@@ -41,6 +43,17 @@ interface Props {
   draggingFile: boolean;
   canDrag: boolean;
   onOpenBrowser: () => void;
+  /**
+   * Picking paths to plot: while it's given, a press, a box or a lasso picks strokes instead of
+   * dragging the drawing. The strokes' points are in bed units from the page's corner.
+   */
+  pick?: {
+    lasso: boolean;
+    disabled: boolean;
+    strokes: (PickStroke & { layer: string | null })[];
+    picked: string[];
+    onPick: (keys: string[]) => void;
+  } | null;
   toolbar?: ReactNode; // sits on the width dimension line, at its right end
   layerLooks: Record<string, { color: string | null; skipped: boolean; hidden: boolean }> | null;
   layerOrder?: string[]; // ids bottom-first: the order they plot, and so the order they stack
@@ -164,6 +177,16 @@ export function Bed(props: Props) {
     if (plotPaths) showProgress(plotPaths, plotFraction);
   }, [plotPaths, plotFraction]);
   const [drag, setDrag] = useState<Drag | null>(null);
+  // Picking paths: the lasso's loop so far, or the box's two corners, in the page's own units.
+  const pageRef = useRef<SVGGElement>(null);
+  const [trail, setTrail] = useState<{ pointerId: number; points: Point[]; held: string[] | null; px: number } | null>(null);
+  const pick = plotPaths ? null : props.pick ?? null;
+  const onPage = (e: ReactPointerEvent) => {
+    const ctm = pageRef.current?.getScreenCTM();
+    if (!ctm) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+    return { at: { x: p.x, y: p.y }, px: Math.hypot(ctm.a, ctm.b) };
+  };
 
   // The preview is a parsed SVG node from the NextDraw software; mount it imperatively.
   useLayoutEffect(() => {
@@ -326,6 +349,14 @@ export function Bed(props: Props) {
   };
 
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (pick) {
+      const on = e.button === 0 && !pick.disabled && svgRef.current ? onPage(e) : null;
+      if (!on) return;
+      e.preventDefault();
+      svgRef.current!.setPointerCapture(e.pointerId);
+      setTrail({ pointerId: e.pointerId, points: pick.lasso ? [on.at] : [on.at, on.at], held: e.shiftKey ? pick.picked : null, px: on.px });
+      return;
+    }
     if (!props.canDrag || !preview || !svgRef.current) return;
     if (!(e.target as Element).closest("[data-drag]")) return;
     e.preventDefault();
@@ -343,6 +374,17 @@ export function Bed(props: Props) {
   };
 
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (trail && e.pointerId === trail.pointerId) {
+      const at = onPage(e)?.at;
+      if (!at || !pick) return;
+      if (!pick.lasso) setTrail({ ...trail, points: [trail.points[0], at] });
+      else {
+        // A point every couple of screen pixels is loop enough.
+        const last = trail.points[trail.points.length - 1];
+        if (Math.hypot(at.x - last.x, at.y - last.y) * trail.px >= 2) setTrail({ ...trail, points: [...trail.points, at] });
+      }
+      return;
+    }
     if (!drag || e.pointerId !== drag.pointerId) return;
     const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(drag.ctm);
     const max = maxPlacement(fp, model);
@@ -354,6 +396,11 @@ export function Bed(props: Props) {
   };
 
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (trail && e.pointerId === trail.pointerId) {
+      setTrail(null);
+      if (pick && !pick.disabled) pick.onPick(pickedBy(pick.strokes, trail.points, pick.lasso, trail.held, trail.px));
+      return;
+    }
     if (!drag || e.pointerId !== drag.pointerId) return;
     setDrag(null);
     props.onPlacementChange(placement, true);
@@ -363,6 +410,20 @@ export function Bed(props: Props) {
   const artTransform = fp && preview?.widthIn
     ? fp.rotated ? `${place} translate(0 ${preview.widthIn * UNITS}) rotate(-90)` : place
     : undefined;
+
+  // The picked paths, drawn over the faded rest in their layers' colors: one path for each color.
+  const pickedLines = useMemo(() => {
+    const lines = new Map<string, string[]>();
+    if (!pick?.picked.length) return lines;
+    const keys = new Set(pick.picked);
+    for (const stroke of pick.strokes) {
+      if (!keys.has(stroke.key)) continue;
+      const color = (stroke.layer && layerLooks?.[stroke.layer]?.color) || "var(--nd-ink)";
+      if (!lines.has(color)) lines.set(color, []);
+      lines.get(color)!.push(`M${stroke.points.map((p) => `${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join("L")}`);
+    }
+    return lines;
+  }, [pick?.picked, pick?.strokes, layerLooks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <NextDrawCanvas
@@ -376,7 +437,7 @@ export function Bed(props: Props) {
       viewBoxOverride={drag?.viewBox}
       svgRef={svgRef}
       wrapClassName={styles.bedWrap}
-      wrapData={{ "data-loaded": props.hasFile, "data-dragging-file": props.draggingFile }}
+      wrapData={{ "data-loaded": props.hasFile, "data-dragging-file": props.draggingFile, "data-picking": Boolean(pick && !pick.disabled) }}
       toolbar={props.toolbar}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -391,7 +452,22 @@ export function Bed(props: Props) {
       {({ mark: carriageSize }) => (<>
       <g className={styles.placed} data-drag="" data-dragging={Boolean(drag)} style={fp ? undefined : { display: "none" }}>
         {fp && <rect className={styles.dragTarget} x={fp.x * UNITS} y={fp.y * UNITS} width={fp.w * UNITS} height={fp.h * UNITS} />}
-        <g ref={artRef} transform={artTransform} className={showPenUp ? undefined : "hide-pen-up"} style={plotPaths ? { display: "none" } : undefined} />
+        <g ref={artRef} transform={artTransform} className={showPenUp ? undefined : "hide-pen-up"} style={plotPaths ? { display: "none" } : pickedLines.size ? { opacity: 0.2 } : undefined} />
+        {pick && (
+          <g ref={pageRef} transform={artTransform} className={styles.pick}>
+            {[...pickedLines].map(([color, d]) => <path key={color} d={d.join("")} stroke={color} />)}
+            {trail && pick.lasso && <polygon className={styles.trail} points={trail.points.map((p) => `${p.x},${p.y}`).join(" ")} />}
+            {trail && !pick.lasso && (
+              <rect
+                className={styles.trail}
+                x={Math.min(trail.points[0].x, trail.points[1].x)}
+                y={Math.min(trail.points[0].y, trail.points[1].y)}
+                width={Math.abs(trail.points[1].x - trail.points[0].x)}
+                height={Math.abs(trail.points[1].y - trail.points[0].y)}
+              />
+            )}
+          </g>
+        )}
         {/* Everything being plotted, in one box: the artboard, grown to hold the trim marks, the
             colour blocks and the signature wherever they land (Tom, 2026-11-24). All of it has to
             fit on the paper, so all of it is what you position - not the artboard alone, and not

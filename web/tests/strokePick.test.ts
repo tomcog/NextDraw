@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { centerOf, pathRuns, turnPoint, type Shape } from "../src/shared/lib/drawing/shapes";
-import { strokeAt, strokeKey, strokesInBox, strokesInLasso, strokesOf, withoutStrokes } from "../src/studio/lib/strokePick";
+import { strokeAt, strokesInBox, strokesInLasso } from "../src/shared/lib/drawing/strokes";
+import { strokeKey, strokesOf, withoutStrokes } from "../src/studio/lib/strokePick";
 
 const run = (...xy: number[]) => Array.from({ length: xy.length / 2 }, (_, i) => ({ x: xy[i * 2], y: xy[i * 2 + 1] }));
 // One path of three strokes, as an imported layer often is; another path on its own; one on another layer.

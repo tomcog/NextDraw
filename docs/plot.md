@@ -99,6 +99,14 @@ which-way-it-lies switch goes, and the paper becomes just a size.
 - Across and Down, which become **the artboard's corner measured from the paper's corner**. They
   measure the lines from the plotter's home today.
 
+**Some of a layer's paths can be plotted on their own** (built 2026-12-25). Pick paths and the lasso,
+in a bar of their own over the preview, pick the strokes the next plot draws; with none picked the
+layer plots whole. It is offered layer by layer, or in a drawing with one layer to plot. The pick is
+never saved: it goes with a change of layer or of the lines themselves, and stays after a plot so it
+can be run again. A partial plot leaves Plot's own marks out but keeps the page they grow, so the
+paths land where the whole plot puts them, and it never marks the layer printed. A path is one pen
+stroke; plotting only the part of a stroke inside a box is not built. The rules are in `pickpaths.py`.
+
 **An SVG made elsewhere takes its page size as its artboard.** A drawing made in NextDraw carries an
 artboard, its margins and its surface; a foreign SVG carries a page size and strokes, and the page
 size is artboard enough to place it. No trip to Studio first.

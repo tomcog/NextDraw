@@ -16,6 +16,7 @@ from pathlib import Path
 import places
 from places import (ICLOUD_DRIVE, IMPORT_SUFFIXES, LOCAL_QUEUE_FILE, PLOT_HISTORY, QUEUE_FILE)
 from droppaths import FROM_FILE, drop_paths
+from pickpaths import CHANGED, keep_picked, number_strokes
 from plotextras import add_plot_extras, registration_first
 from plotink import ebb_serial
 from state import state
@@ -460,7 +461,7 @@ def regenerate_hatches(root, spacing_by_layer, scale):
                     el = etree.SubElement(g, SVG_NS + "polyline")
                     el.set("points", " ".join(f"{num(x)},{num(y)}" for x, y in run))
 
-def svg_input(scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), extras=None, drop=FROM_FILE, tally=None):
+def svg_input(scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), extras=None, drop=FROM_FILE, tally=None, only=None):
     """
     The loaded SVG for the NextDraw software: sized (see normalize_size) and scaled if needed. The
     software plots a document at its width/height, so scaling multiplies those while a viewBox keeps
@@ -470,6 +471,9 @@ def svg_input(scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), e
     FROM_FILE for the one the drawing holds. Before the layers are chosen and before Plot's marks are
     added, so every layer of a print is counted alike and the marks are never dropped. How many went,
     of how many, goes into tally ("dropped", "counted").
+
+    Pick paths (pickpaths.py): with `only`, just those paths are left to plot. With a tally the strokes
+    are numbered for the page to pick from, and the key of these lines goes into it ("stroke_key").
     """
     from lxml import etree
     root = etree.parse(str(places.CURRENT_SVG), etree.XMLParser(huge_tree=True)).getroot()
@@ -479,6 +483,12 @@ def svg_input(scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), e
     gone, counted = drop_paths(root, rule)
     if tally is not None:
         tally["dropped"], tally["counted"] = gone, counted
+    if only or tally is not None:
+        key = number_strokes(root)
+        if tally is not None:
+            tally["stroke_key"] = key
+        if only and only["key"] != key:
+            raise RuntimeError(CHANGED)
     # What Plot adds, before the layers are chosen: the blocks and the signature are layers like any
     # other, and the page grows for them whichever layer is being plotted - so every pass of a print
     # lands in the same place.
@@ -487,6 +497,8 @@ def svg_input(scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), e
     if layers:
         only_layers(root, [layers] if isinstance(layers, str) else layers)
     registration_first(root, made.get("block_ids") or ())
+    if only:  # last, so no layer has gone empty before the ones to plot are chosen
+        keep_picked(root, only["paths"])
     rotate_document(root, rotation)
     if abs(scale - 100) < 1e-9:
         shift_lines(root, shift_mm)
@@ -575,12 +587,12 @@ def skip_tiny_paths(nd, mm, tally):
 
     nd.randomize_optimize = without_tiny
 
-def dry_run(settings, render, scale=100.0, source=None, mode="plot", layers=None, rotation=0, hatch=None, skip_tiny=None, extras=None, drop=FROM_FILE):
+def dry_run(settings, render, scale=100.0, source=None, mode="plot", layers=None, rotation=0, hatch=None, skip_tiny=None, extras=None, drop=FROM_FILE, only=None):
     """Simulate the plot without the machine. Returns stats and (optionally) the path preview SVG."""
     log = []
     tally = {}
     if source is None:
-        source = prepared_svg(settings, scale, layers, rotation, hatch, skip_tiny=skip_tiny, tally=tally, extras=extras, drop=drop)
+        source = prepared_svg(settings, scale, layers, rotation, hatch, skip_tiny=skip_tiny, tally=tally, extras=extras, drop=drop, only=only)
     nd = make_nextdraw(log)
     if skip_tiny and mode == "plot":
         skip_tiny_paths(nd, skip_tiny, tally)
@@ -671,11 +683,11 @@ def limit_drag(svg_text, settings, skip_tiny=None, tally=None):
         parent.remove(path)
     return etree.tostring(root, encoding="unicode")
 
-def prepared_svg(settings, scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), skip_tiny=None, tally=None, extras=None, drop=FROM_FILE):
+def prepared_svg(settings, scale, layers=None, rotation=0, hatch=None, shift_mm=(0.0, 0.0), skip_tiny=None, tally=None, extras=None, drop=FROM_FILE, only=None):
     """The loaded drawing ready to plot: placed and scaled, its dropped paths left out, and drag-limited
     for a one-way tool. A one-way tool's tiny paths are left out here; anything else's as it plots
     (see skip_tiny_paths)."""
-    svg = svg_input(scale, layers, rotation, hatch, shift_mm, extras, drop, tally)
+    svg = svg_input(scale, layers, rotation, hatch, shift_mm, extras, drop, tally, only)
     return limit_drag(svg, settings, skip_tiny, tally) if settings.get("drag_only") else svg
 
 def plot_layers(placement):
@@ -906,6 +918,9 @@ def record_plot(event, placement, pen, done_mm=None):
             root = etree.parse(str(places.CURRENT_SVG), etree.XMLParser(huge_tree=True)).getroot()
             names = {l["id"]: l["name"] for l in read_layers(root)}
             layers = ", ".join(f"“{names.get(i, i)}”" for i in ids)
+        only = placement.get("only_paths")
+        if only:
+            layers = f"{len(only['paths'])} picked paths of {layers}"
         line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {event}: {drawing}, {layers}. "
                 f"Tool {pen.get('tool') or 'not named'}: pen down {pen['down']}, up {pen['up']}, "
                 f"lowering rate {pen['rate_lower']}")
@@ -926,7 +941,8 @@ def run_plot(settings, placement, resume=None):
             clear_resume()  # a new plot replaces any stopped one
             source = prepared_svg(settings, placement["scale"], plot_layers(placement), placement.get("rotation", 0),
                                   placement.get("hatch"), lines_shifted_mm(placement), placement.get("skip_tiny"),
-                                  extras=placement.get("extras"), drop=placement.get("drop_paths", FROM_FILE))
+                                  extras=placement.get("extras"), drop=placement.get("drop_paths", FROM_FILE),
+                                  only=placement.get("only_paths"))
             mode = "plot"
 
         # A new plot's simulation also draws its paths; a resumed plot keeps the ones saved when it began.
@@ -998,7 +1014,8 @@ def run_plot(settings, placement, resume=None):
             job.ended = time.time()
             if code == 0:
                 job.done_mm = job.total_mm
-                mark_printed(plot_layers(placement))
+                if not placement.get("only_paths"):  # some of a layer's paths aren't the layer
+                    mark_printed(plot_layers(placement))
                 job.state = "returning" if placement["return_home"] else "finished"
                 job.message = "Plot finished." if not placement["return_home"] else "Returning home…"
             elif code in (102, 103):

@@ -23,7 +23,8 @@ import type { PreviewToolbarProps, View } from "../../shared/components/PreviewT
 import { DEFAULT_SETTINGS, UNITS } from "../../shared/lib/constants";
 import { drawnBox } from "../../shared/lib/drawing/whole";
 import type { PlotterModel } from "../../shared/lib/types";
-import { strokeAt, strokesInBox, strokesInLasso, strokesOf } from "../lib/strokePick";
+import { strokesOf } from "../lib/strokePick";
+import { pickedBy } from "../../shared/lib/drawing/strokes";
 import styles from "./Canvas.module.css";
 
 /** Select picks shapes up; the rest draw. Without the distinction a shape covering the artboard would
@@ -677,26 +678,7 @@ export function Canvas({ bar, artboard, margins, paperColor, shapes, fills, laye
       onUpdateMany(drag.origins.map((s) => moveBy(s, drag.by.x, drag.by.y, artboard)));
     }
     if (drag?.mode === "strokeBand" || drag?.mode === "lasso") {
-      const ends = drag.mode === "lasso" ? drag.loop : [drag.from, drag.to];
-      const band = {
-        x0: Math.min(...ends.map((q) => q.x)), y0: Math.min(...ends.map((q) => q.y)),
-        x1: Math.max(...ends.map((q) => q.x)), y1: Math.max(...ends.map((q) => q.y)),
-      };
-      const pressed = Math.max(band.x1 - band.x0, band.y1 - band.y0) * drag.px < 4;
-      if (pressed) {
-        // A press: the stroke within a few pixels of it, or nothing - which clears the pick.
-        const hit = strokeAt(strokes, ends[0], 6 / drag.px);
-        if (!hit) {
-          if (!drag.toggle) onStrokePick([]);
-        } else if (drag.toggle) {
-          onStrokePick(drag.add.includes(hit.key) ? drag.add.filter((k) => k !== hit.key) : [...drag.add, hit.key]);
-        } else {
-          onStrokePick([hit.key]);
-        }
-      } else {
-        const caught = (drag.mode === "lasso" ? strokesInLasso(strokes, drag.loop) : strokesInBox(strokes, band)).map((s) => s.key);
-        onStrokePick([...drag.add, ...caught.filter((k) => !drag.add.includes(k))]);
-      }
+      onStrokePick(pickedBy(strokes, drag.mode === "lasso" ? drag.loop : [drag.from, drag.to], drag.mode === "lasso", drag.toggle ? drag.add : null, drag.px));
     }
     if (drag?.mode === "marquee") {
       const band = {

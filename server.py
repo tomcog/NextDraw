@@ -53,6 +53,8 @@ from svgtree import (LENGTH, page_frame, NON_DRAWING_TAGS, LEGACY_PLOT_TAG, PLOT
 
 # Drop paths - some paths left out of the plot, the drawing keeping them - is in droppaths.py.
 from droppaths import FROM_FILE, clean_drop_paths, drop_request
+# Pick paths - only the paths picked on the preview plotted - is in pickpaths.py.
+from pickpaths import clean_only_paths
 
 # The marks, blocks and signature Plot adds to a print live in plotextras.py.
 from plotextras import (turned_pad, BLOCK_ID, HEX_COLOR, PATH_DATA, REGISTRATION_NAME, REGISTRATION_PAUSE_MS, SIGNATURE_LABEL, SIGNATURE_LABEL_END, SIGNATURE_LAYER_ID, TRIM_LABEL, TRIM_LABEL_END, TRIM_LAYER_ID, TRIM_LINE_MM, add_plot_extras, anchor_at, clean_anchor, clean_blocks, clean_ink, clean_path, clean_signature, clean_size, clean_trim, drop_stamped, ink_parts, registration_first, registration_ids, trim_shape_ids, with_delay)
@@ -399,6 +401,10 @@ def clean_placement(raw):
     drop = drop_request(raw)
     if drop != FROM_FILE:
         placement["drop_paths"] = drop
+    # Pick paths: only these go down. Kept with a stopped plot too, so resumed it's still a part of a layer.
+    only = clean_only_paths(raw)
+    if only:
+        placement["only_paths"] = only
     # Angle compensation: a tilted tool's tip lands this far toward home from the carriage along the
     # width, so the carriage starts that much further out. x/y stay where the tip draws.
     try:
@@ -2253,7 +2259,7 @@ def estimate():
             body = request.json or {}
             settings = clean_settings(body)
             extras = plot_extras(body, settings)
-            result = dry_run(settings, render=True, scale=clean_scale(body), layers=clean_layers(body), rotation=clean_rotation(body), hatch=clean_hatch(body), skip_tiny=clean_skip_tiny(body), extras=extras, drop=drop_request(body))
+            result = dry_run(settings, render=True, scale=clean_scale(body), layers=clean_layers(body), rotation=clean_rotation(body), hatch=clean_hatch(body), skip_tiny=clean_skip_tiny(body), extras=extras, drop=drop_request(body), only=clean_only_paths(body))
             root, _, pad_mm = plot_root(extras, clean_rotation(body))
             result["layers"] = read_layers(root)
             result["page_pad_mm"] = list(pad_mm)
@@ -2278,7 +2284,8 @@ def artwork():
         trimmed = bool((read_plot(root) or {}).get("original_page"))
         return jsonify(svg=svg, layers=read_layers(root), warnings=[size_note] if size_note else [],
                        trimmed=trimmed, page_pad_mm=list(pad_mm),
-                       dropped_paths=tally.get("dropped", 0), counted_paths=tally.get("counted", 0))
+                       dropped_paths=tally.get("dropped", 0), counted_paths=tally.get("counted", 0),
+                       stroke_key=tally.get("stroke_key"))
     except Exception as exc:
         return jsonify(error=f"Couldn't read that SVG: {exc}"), 400
 
@@ -2291,6 +2298,25 @@ def plot():
     refusal = several_plotters()
     if refusal:
         return refusal
+    return begin_plot(body)
+
+
+@app.post("/api/plot-picked")
+def plot_picked():
+    """Plot only the paths picked on the preview. A request of its own, so a server from before it says
+    no to it rather than plotting the whole layer."""
+    if not places.CURRENT_SVG.exists():
+        return jsonify(error="Load an SVG first."), 400
+    body = request.json or {}
+    if not clean_only_paths(body):
+        return jsonify(error="Pick the paths to plot first."), 400
+    refusal = several_plotters()
+    if refusal:
+        return refusal
+    return begin_plot(body)
+
+
+def begin_plot(body):
     settings = clean_settings(body)
     placement = clean_placement(body)
     with job.lock:

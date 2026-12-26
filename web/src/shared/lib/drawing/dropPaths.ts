@@ -152,6 +152,9 @@ const num = (v: number) => Number(v.toFixed(6)).toString();
 const write = (subs: Segment[][]) =>
   subs.flatMap((sub) => sub.map(([c, args]) => (args.length ? `${c} ${args.map(num).join(" ")}` : c))).join(" ");
 
+/** Each stroke of a path as path data of its own, in the order both sides count them. */
+export const strokeData = (d: string): string[] => subpaths(d).map((sub) => write([sub]));
+
 const INKSCAPE_NS = "http://www.inkscape.org/namespaces/inkscape";
 const SKIPPED = new Set(["defs", "metadata", "title", "desc", "style", "script", "symbol", "clipPath", "mask",
   "pattern", "marker", "text", "foreignObject", "image", "linearGradient", "radialGradient"]);

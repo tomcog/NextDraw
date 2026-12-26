@@ -7,6 +7,29 @@
 
 .placed[data-dragging="true"] { cursor: grabbing; }
 
+/* Picking the paths to plot: the picked ones over the faded rest, a little heavier than Outline's
+   hairline, and the box or lasso being drawn, as Studio draws its own. */
+.bedWrap[data-picking="true"] .placed,
+.bedWrap[data-picking="true"] svg { cursor: crosshair; }
+
+.pick { pointer-events: none; }
+
+.pick path {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.trail {
+  fill: none;
+  stroke: var(--ui-action);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
 .dragTarget { fill: transparent; pointer-events: all; }
 
 /* The plot outline: everything that goes on the paper - the artboard grown to hold the trim marks,
